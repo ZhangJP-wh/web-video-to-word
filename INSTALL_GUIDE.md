@@ -1,4 +1,4 @@
-# 网页视频转文字稿（由千问提供语音识别支持）
+# 网页音视频转文字稿（由千问提供语音识别支持）
 
 ## 先安装：电脑小白从这里开始
 
@@ -23,7 +23,7 @@
 3. **Mac：**双击 `首次安装.command`。**Windows：**双击 `install-windows.cmd`。保持网络连通，等待依赖、浏览器和测试完成。首次耗时取决于网速，没有固定分钟数。
 4. 看到“服务启动及 /health 检查通过”并打开本机网页，即本机安装验收完成。默认地址为 **http://127.0.0.1:8767/**。该地址只在安装工具的这台电脑上使用。
 5. 在网页标题旁点击蓝色 **“登录或打开千问”**，在专用窗口中本人登录，处理验证码，完成后关闭登录窗口。Agent 不需要你的密码或 Cookie。
-6. 选择一个你有权处理的短音视频文件，或粘贴视频链接，点击橙色 **“开始生成文稿”**。Word 保存到用户“下载”文件夹中的“网页视频转文字稿（由千问提供语音识别支持）”。
+6. 选择一个你有权处理的短音视频文件，或粘贴视频链接，点击橙色 **“开始生成文稿”**。Word 保存到用户“下载”文件夹中的“网页音视频转文字稿（由千问提供语音识别支持）”。
 7. 下次使用：Mac 双击 `启动工具.command`；Windows 双击 `start-windows.cmd`。重启电脑后要重新启动工具；Windows 当前不自动设置开机启动。
 
 Windows 版本支持范围依据 [Playwright 官方系统要求](https://playwright.dev/python/docs/intro#system-requirements)。Windows Server 2019+ 可用于自动化验收；普通用户优先使用 Windows 11 x64。
@@ -93,7 +93,7 @@ bash install.sh --start-only --open  # 启动已安装工具并验证；不重�
 
 > 本文稿内容为语音模型识别结果，需要注意：可能有错别字和识别不准确之处。
 
-所有文稿直接保存在 `~/Downloads/网页视频转文字稿（由千问提供语音识别支持）/`，不建立任务二级文件夹。完成文档结构和内容完整性检查后，原下载媒体移入废纸篓，临时音轨清理。程序检查不代表人工确认识别准确率。本工具不生成总结。
+所有文稿直接保存在 `~/Downloads/网页音视频转文字稿（由千问提供语音识别支持）/`，不建立任务二级文件夹。完成文档结构和内容完整性检查后，原下载媒体移入废纸篓，临时音轨清理。程序检查不代表人工确认识别准确率。本工具不生成总结。
 
 ## 登录与删除
 
@@ -206,6 +206,8 @@ YouTube 登录或人机验证由所有任务共用一个专用 Chrome 窗口及�
 
 重复检查还按平台视频 ID 匹配：YouTube 的 watch、youtu.be、shorts、embed、live 链接指向同一视频时，不受分享参数和播放起点影响，均视为重复。B 站标准视频链接忽略分享参数，但保留分 P，不同分 P 不视为重复。未知链接形式仍按完整链接比较，不仅凭标题判断。检查适用于已有本机任务记录，无需重新录入；原有完全相同文件名规则保持。
 
+页面名称与 Word 目标文件夹统一为“网页音视频转文字稿（由千问提供语音识别支持）”。列表将未完成及失败任务置顶，各组内部仍按固定序号倒序；任务成功后自动回到完成任务的原序号位置，序号和文件名不重新编号。升级会保留已有文稿，并兼容之前的输出目录路径。
+
 ## 仅收到本文档：完整源码
 
 AI Agent 可按 FILE 标记逐个提取文件，再核对文件校验.json；运行 `bash install.sh`。仅提取这里列出的公开源码，不迁移他人的登录资料。
@@ -306,9 +308,9 @@ def document_path(ident):
     meta = json.loads((job / 'job.json').read_text(encoding="utf-8"))
     path = Path(meta.get('document', '/nonexistent')).resolve()
     migrated = OUTPUT / path.name
-    if path.parent in (OUTPUT.parent / '网页视频转语音识别文字稿（由千问提供支持）', OUTPUT.parent / '网页视频转语音文稿', OUTPUT.parent / '网页视频转语音识别文字稿') and migrated.is_file():
+    if path.parent in (OUTPUT.parent / '网页视频转文字稿（由千问提供语音识别支持）', OUTPUT.parent / '网页视频转语音识别文字稿（由千问提供支持）', OUTPUT.parent / '网页视频转语音文稿', OUTPUT.parent / '网页视频转语音识别文字稿') and migrated.is_file():
         path = migrated.resolve()
-    if not any(root.resolve() in path.parents for root in (OUTPUT, LEGACY_OUTPUT, ROOT / 'outputs', OUTPUT.parent / '网页视频转语音识别文字稿（由千问提供支持）', OUTPUT.parent / '网页视频转语音文稿', OUTPUT.parent / '网页视频转语音识别文字稿')) or not path.is_file():
+    if not any(root.resolve() in path.parents for root in (OUTPUT, LEGACY_OUTPUT, ROOT / 'outputs', OUTPUT.parent / '网页视频转文字稿（由千问提供语音识别支持）', OUTPUT.parent / '网页视频转语音识别文字稿（由千问提供支持）', OUTPUT.parent / '网页视频转语音文稿', OUTPUT.parent / '网页视频转语音识别文字稿')) or not path.is_file():
         raise ValueError('文档不存在')
     return path
 
@@ -422,7 +424,7 @@ def list_jobs():
             items.append(item)
         except (ValueError, OSError):
             pass
-    return sorted(items,key=lambda item:item['task_number'],reverse=True)
+    return sorted(items,key=lambda item:(item.get('state')=='completed',-item['task_number']))
 
 
 def submission_result(ident):
@@ -522,7 +524,7 @@ def delete_task(ident):
             raise
         cloud_meta=json.loads((folder/'job.json').read_text(encoding="utf-8"))
         cloud_status=cloud_meta.get('qianwen_delete_result','deleted' if cloud_meta.get('qianwen_cloud_deleted') else 'failed')
-        result=trash_task(ROOT,WORK,[OUTPUT,OUTPUT.parent/'网页视频转语音识别文字稿（由千问提供支持）',LEGACY_OUTPUT,ROOT/'outputs',OUTPUT.parent/'网页视频转语音文稿'],ident)
+        result=trash_task(ROOT,WORK,[OUTPUT,OUTPUT.parent/'网页视频转文字稿（由千问提供语音识别支持）',OUTPUT.parent/'网页视频转语音识别文字稿（由千问提供支持）',LEGACY_OUTPUT,ROOT/'outputs',OUTPUT.parent/'网页视频转语音文稿'],ident)
         pending.discard(ident);generations.pop(ident,None)
         result['deletion_result']=deletion_report(True,cloud_status)
         result['message']=result['deletion_result']['message']
@@ -1097,7 +1099,7 @@ class DeletionQueue:
 ```text
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>网页视频转文字稿（由千问提供语音识别支持）</title>
+<title>网页音视频转文字稿（由千问提供语音识别支持）</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="32x32" href="data:image/png;base64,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">
 <meta name="theme-color" content="#245491">
@@ -1106,13 +1108,13 @@ class DeletionQueue:
 :root{color-scheme:light !important}
 body{font:16px/1.7 -apple-system,BlinkMacSystemFont,sans-serif;color:#24322d;background:#f4f6f3;max-width:920px;margin:48px auto;padding:0 24px}h1{font-size:32px}h1 button{font-size:14px;padding:6px 10px;font-weight:normal;vertical-align:middle;white-space:nowrap}input,button,.action{font:inherit;padding:10px 14px;border:1px solid #c6d1ca;border-radius:8px}input[type=url]{flex:1;min-width:180px}button,.action{background:#245441;color:white;cursor:pointer;text-decoration:none;display:inline-block}form,.actions{display:flex;gap:12px;flex-wrap:wrap}article{background:white;padding:24px;border:1px solid #e0e7e1;border-radius:12px;margin:20px 0}small{color:#62736b}a{color:#245441}#message{color:#8b4520;white-space:pre-line}#message.success{color:#176538;background:#eaf7ee;padding:12px;border-radius:8px}#message.failure{color:#a52222;background:#fff0f0;padding:12px;border-radius:8px}.delete-result{font-weight:bold;white-space:pre-wrap}.notice{background:#fff3cd;color:#9c0006;padding:14px 18px;border-left:4px solid #b07800;font-weight:bold}.secondary{background:white;color:#245441}
 #url::placeholder{color:#757575;opacity:1}#upload-zone{background:#fff;color:#757575;font:inherit;text-align:center;border:1px dashed #c6d1ca;border-radius:8px;padding:12px 14px;cursor:pointer;flex-basis:100%;box-sizing:border-box}#file-name{display:block;font-size:14px;color:#000}#form input[type=url]{order:0}#form button{order:1}#upload-zone{order:2}#qianwen-login{background:#004B93;border-color:#004B93}#qianwen-login:hover{background:#003B75}#form button{background:#D65A00;border-color:#D65A00}#form button:hover{background:#B94D00}.retry-task{background:#FFD54F;border-color:#FFD54F;color:#24322d}.retry-task:hover{background:#FFC928;border-color:#FFC928}#runtime-show{background:#169bb4;border-color:#169bb4}#runtime-show:hover{background:#127e93}#runtime-dialog{width:min(850px,90vw);max-height:85vh;border:1px solid #c6d1ca;border-radius:12px;overflow:auto}#runtime-dialog img{max-width:100%;border:1px solid #ddd}#runtime-dialog::backdrop{background:#0005}.tool-logo{width:122px;height:122px;object-fit:contain;flex:none;margin-right:16px;transform:translate(-6.67px,-3px);transform-origin:top left}h1{display:flex;align-items:flex-start;line-height:1;margin-bottom:16px}.tool-title{color:#287FB8;font-size:58px;line-height:1;font-weight:inherit;min-width:0}.tool-title-main,.tool-title-support{display:block}.tool-title-support{font-size:39px;margin-top:8px;margin-left:-.58em}@media(max-width:800px){.tool-title{font-size:clamp(20px,5.5vw,58px)}.tool-title-support{font-size:.6724em;margin-top:.1333em}.tool-logo{width:2.1034em;height:2.1034em}h1{font-size:clamp(20px,5.5vw,58px)}}.title-actions{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px}.title-actions button{font-size:14px;padding:6px 10px;font-weight:normal}article{margin-right:24px}article h2{line-height:1.3;margin-top:10px;margin-bottom:8px}article>p:not(.actions){line-height:1.35;margin-top:8px;margin-bottom:8px}@media(max-width:600px){article{margin-right:0}}article .action{background:#16A34A;border-color:#16A34A;color:#fff}article .action:hover{background:#15803D;border-color:#15803D}</style>
-<h1><img class="tool-logo" src="/icons/app-icon.svg" alt="工具Logo"><span class="tool-title"><span class="tool-title-main">网页视频转文字稿</span><span class="tool-title-support">（由千问提供语音识别支持）</span></span></h1>
+<h1><img class="tool-logo" src="/icons/app-icon.svg" alt="工具Logo"><span class="tool-title"><span class="tool-title-main">网页音视频转文字稿</span><span class="tool-title-support">（由千问提供语音识别支持）</span></span></h1>
 <div class="title-actions"><button type="button" id="qianwen-login">正在验证登录</button> <button type="button" id="runtime-show">显示任务状态</button></div>
 <p>粘贴网页链接，后台下载并默认交给千问识别语音、区分发言人，生成带时间戳、以视频标题命名的 Word。</p>
 <form id="form" autocomplete="off"><input id="url" autocomplete="off" aria-label="音视频网页链接" type="url" placeholder="粘贴YouTube、B站、小宇宙等音视频网页链接"><label id="upload-zone" tabindex="0">点击或将音视频文件拖拽到此处上传<input id="media-file" type="file" accept="audio/*,video/*,.mkv,.flac,.opus" hidden><span id="file-name"></span></label><button>开始生成文稿</button></form>
 <p class="actions"><span id="login-status" role="status">正在读取登录千问状态…</span></p><p id="message" role="status"></p>
 <p class="notice">本文稿内容为语音模型识别结果，需要注意：可能有错别字和识别不准确之处。</p>
-<p><small>Word 保存到“下载/网页视频转文字稿（由千问提供语音识别支持）”。音频将上传千问服务器；需要登录时点击上方“登录或打开千问”。完成后直接查看或打开所在位置。Word 完整性检查通过后自动将原音视频移入废纸篓并清理临时音轨。</small></p>
+<p><small>Word 保存到“下载/网页音视频转文字稿（由千问提供语音识别支持）”。音频将上传千问服务器；需要登录时点击上方“登录或打开千问”。完成后直接查看或打开所在位置。Word 完整性检查通过后自动将原音视频移入废纸篓并清理临时音轨。</small></p>
 <div id="jobs"></div>
 <dialog id="runtime-dialog"><button id="runtime-close" type="button">关闭状态窗口</button><h2>后台任务状态</h2><p>关闭此窗口只隐藏显示，不会停止后台任务。页面截图每几秒更新。</p><div id="runtime-content"></div></dialog>
 <script>
@@ -1147,7 +1149,7 @@ function taskHeading(j){return (j.task_number?j.task_number+' - ':'')+unnumbered
 function unnumberedHeading(j){let title=j.title;if(j.state==='queued')return '待处理 · '+(title||'正在获取标题（'+new URL(j.url).hostname+' / '+(new URL(j.url).searchParams.get('v')||new URL(j.url).pathname.split('/').filter(Boolean).pop()||j.id)+'）');return title||'正在获取标题 · '+j.id}
 function link(text,url,style){let a=document.createElement('a');a.textContent=text;a.href=url;if(style)a.className=style;return a}
 async function refreshDeletions(){try{let r=await fetch('/deletions');if(!r.ok)return;let reports=await r.json();for(let [id,report] of Object.entries(reports)){if(report.status==='pending'){deletionResults.set(id,report)}else if(deletionResults.get(id)?.status==='pending'){if(report.status==='success'){deletedTaskIds.add(id);deletionResults.delete(id);showDeletionResult(report,true)}else{deletionResults.set(id,report);showDeletionResult(report,false)}}}}catch(e){}}
-function renderJobs(jobs){visibleJobs=jobs;jobs=jobs.filter(j=>!deletedTaskIds.has(j.id));jobs.sort((a,b)=>a.task_number&&b.task_number?b.task_number-a.task_number:(b.created_at??historicalTaskTimes[b.id]??b.added_at??Infinity)-(a.created_at??historicalTaskTimes[a.id]??a.added_at??Infinity));let host=document.querySelector('#jobs');host.replaceChildren();for(let j of jobs){let card=document.createElement('article');card.dataset.taskId=j.id;let h=document.createElement('h2');h.textContent=taskHeading(j);card.append(h);let p=document.createElement('p');p.textContent=(j.document&&!j.has_document)?'Word 文件已不在原保存位置，重新提交链接可生成':(stages[j.state]||'状态暂未识别：'+String(j.state));if(j.state==='interrupted')p.textContent='任务已中断，进度已保留';if(j.qianwen_task_failed&&j.state==='failed')p.textContent='千问任务失败，进度已保留';card.append(p);if(j.source_kind==='local'){let source=document.createElement('p');source.textContent=j.source_label;card.append(source)}else card.append(link('原网页',j.url));let deletion=deletionResults.get(j.id)||j.deletion_result;if(deletion){let status=document.createElement('p');status.className='delete-result';status.setAttribute('role','alert');status.style.color=deletion.status==='failed'?'#a52222':'#8b4520';renderDeletionResult(status,deletion);card.append(status)}if(j.error){let err=document.createElement('p');err.textContent=j.error;card.append(err)}if(j.cloud_cleanup_state){let cloud=document.createElement('p');cloud.textContent=j.cloud_cleanup_state==='pending'?'Word 已保存，正在删除对应的千问记录…':j.cloud_cleanup_state==='completed'?'对应的千问记录已清理。':'Word 已保存；千问记录尚未清理：'+(j.cloud_cleanup_error||'请稍后在千问中检查');card.append(cloud)}if(j.cleanup_error){let note=document.createElement('p');note.textContent='Word 已生成，但部分临时文件未清理：'+j.cleanup_error;card.append(note)}if(j.has_document){let actions=document.createElement('p');actions.className='actions';actions.append(link('查看 Word 文稿','/preview/'+j.id,'action'));let reveal=document.createElement('button');reveal.type='button';reveal.className='secondary';reveal.textContent='打开文档所在位置';let revealStatus=document.createElement('small');revealStatus.setAttribute('role','status');reveal.onclick=async()=>{reveal.disabled=true;revealStatus.textContent='正在打开文件夹…';try{await post('/reveal/'+j.id,{});revealStatus.textContent='已打开 Finder 文件夹。';msg.textContent='已打开文档所在的 Finder 文件夹。'}catch(e){revealStatus.textContent='打开失败：'+e.message;msg.textContent='打开失败：'+e.message}finally{reveal.disabled=false}};actions.append(reveal);actions.append(revealStatus);card.append(actions);let note=document.createElement('small');note.textContent=j.temporary_files_removed?(j.media_trashed?'原音视频已移入废纸篓，临时音轨已清理。':'原音视频与临时音轨已清理。'):'Word 内容未经人工校对。';card.append(note)}let controls=document.createElement('p');controls.className='actions';if(j.state==='youtube_verifying'){let resume=document.createElement('button');resume.className='retry-task';resume.textContent='已关闭验证弹窗，重新开始任务';resume.onclick=async()=>{resume.disabled=true;try{let result=await post('/youtube/confirm/'+j.id,{});msg.textContent=result.message;await refresh()}catch(e){msg.textContent=e.message;resume.disabled=false}};controls.append(resume)}if(j.state==='failed'||j.state==='login_required'||j.state==='interrupted'){let retry=document.createElement('button');retry.textContent='重新开始任务';retry.className='retry-task';retry.onclick=async()=>{try{await post('/jobs',{url:j.url,engine:'qianwen',action:'restart'});await refresh()}catch(e){msg.textContent=e.message}};controls.append(retry)}let remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.style.color='#a52222';remove.textContent='删除任务记录';if(deletion?.status==='pending'){remove.disabled=true;remove.textContent='正在同步删除…'}remove.onclick=async()=>{if(!confirm('删除“'+(j.title||j.id)+'”？将停止该任务，把本机任务文件和相关文稿移入废纸篓。同时删除对应的千问云端记录，云端删除后无法恢复。'))return;deletionResults.set(j.id,{status:'pending',message:'正在删除并同步到千问，请稍候…'});msg.className='';msg.textContent='正在删除并同步到千问，请稍候…';remove.disabled=true;remove.textContent='正在同步删除…';try{let health=await(await fetch('/health')).json();if(!health.cloud_delete)throw Error('请先双击加载本次更新.command启用千问同步删除');await requireControls();let r=await post('/delete/'+j.id,{});if(r.deletion_result?.status==='pending'){deletionResults.set(j.id,r.deletion_result);msg.className='';renderDeletionResult(msg,r.deletion_result);await refresh();return}deletedTaskIds.add(j.id);++refreshSequence;document.querySelectorAll('article[data-task-id="'+j.id+'"]').forEach(node=>node.remove());deletionResults.delete(j.id);showDeletionResult(r.deletion_result||{status:'success',message:r.message},true);await refresh()}catch(e){let message=e.deletionResult?.message||('删除失败\n工具任务列表记录：未删除成功\n本机文稿及任务文件：未确认删除成功\n对应的千问记录：未确认删除成功\n原因：'+e.message);let report=e.deletionResult||{status:'failed',message};deletionResults.set(j.id,report);showDeletionResult(report,false);let status=card.querySelector('.delete-result');if(!status){status=document.createElement('p');status.className='delete-result';status.setAttribute('role','alert');card.append(status)}status.style.color='#a52222';renderDeletionResult(status,report);remove.disabled=false;remove.textContent='删除任务记录'}};if(j.has_document){card.querySelector('.actions').append(remove)}else{controls.append(remove)}if(controls.children.length)card.append(controls);host.append(card)}}
+function renderJobs(jobs){visibleJobs=jobs;jobs=jobs.filter(j=>!deletedTaskIds.has(j.id));jobs.sort((a,b)=>Number(a.state==='completed')-Number(b.state==='completed')||(a.task_number&&b.task_number?b.task_number-a.task_number:(b.created_at??historicalTaskTimes[b.id]??b.added_at??Infinity)-(a.created_at??historicalTaskTimes[a.id]??a.added_at??Infinity)));let host=document.querySelector('#jobs');host.replaceChildren();for(let j of jobs){let card=document.createElement('article');card.dataset.taskId=j.id;let h=document.createElement('h2');h.textContent=taskHeading(j);card.append(h);let p=document.createElement('p');p.textContent=(j.document&&!j.has_document)?'Word 文件已不在原保存位置，重新提交链接可生成':(stages[j.state]||'状态暂未识别：'+String(j.state));if(j.state==='interrupted')p.textContent='任务已中断，进度已保留';if(j.qianwen_task_failed&&j.state==='failed')p.textContent='千问任务失败，进度已保留';card.append(p);if(j.source_kind==='local'){let source=document.createElement('p');source.textContent=j.source_label;card.append(source)}else card.append(link('原网页',j.url));let deletion=deletionResults.get(j.id)||j.deletion_result;if(deletion){let status=document.createElement('p');status.className='delete-result';status.setAttribute('role','alert');status.style.color=deletion.status==='failed'?'#a52222':'#8b4520';renderDeletionResult(status,deletion);card.append(status)}if(j.error){let err=document.createElement('p');err.textContent=j.error;card.append(err)}if(j.cloud_cleanup_state){let cloud=document.createElement('p');cloud.textContent=j.cloud_cleanup_state==='pending'?'Word 已保存，正在删除对应的千问记录…':j.cloud_cleanup_state==='completed'?'对应的千问记录已清理。':'Word 已保存；千问记录尚未清理：'+(j.cloud_cleanup_error||'请稍后在千问中检查');card.append(cloud)}if(j.cleanup_error){let note=document.createElement('p');note.textContent='Word 已生成，但部分临时文件未清理：'+j.cleanup_error;card.append(note)}if(j.has_document){let actions=document.createElement('p');actions.className='actions';actions.append(link('查看 Word 文稿','/preview/'+j.id,'action'));let reveal=document.createElement('button');reveal.type='button';reveal.className='secondary';reveal.textContent='打开文档所在位置';let revealStatus=document.createElement('small');revealStatus.setAttribute('role','status');reveal.onclick=async()=>{reveal.disabled=true;revealStatus.textContent='正在打开文件夹…';try{await post('/reveal/'+j.id,{});revealStatus.textContent='已打开 Finder 文件夹。';msg.textContent='已打开文档所在的 Finder 文件夹。'}catch(e){revealStatus.textContent='打开失败：'+e.message;msg.textContent='打开失败：'+e.message}finally{reveal.disabled=false}};actions.append(reveal);actions.append(revealStatus);card.append(actions);let note=document.createElement('small');note.textContent=j.temporary_files_removed?(j.media_trashed?'原音视频已移入废纸篓，临时音轨已清理。':'原音视频与临时音轨已清理。'):'Word 内容未经人工校对。';card.append(note)}let controls=document.createElement('p');controls.className='actions';if(j.state==='youtube_verifying'){let resume=document.createElement('button');resume.className='retry-task';resume.textContent='已关闭验证弹窗，重新开始任务';resume.onclick=async()=>{resume.disabled=true;try{let result=await post('/youtube/confirm/'+j.id,{});msg.textContent=result.message;await refresh()}catch(e){msg.textContent=e.message;resume.disabled=false}};controls.append(resume)}if(j.state==='failed'||j.state==='login_required'||j.state==='interrupted'){let retry=document.createElement('button');retry.textContent='重新开始任务';retry.className='retry-task';retry.onclick=async()=>{try{await post('/jobs',{url:j.url,engine:'qianwen',action:'restart'});await refresh()}catch(e){msg.textContent=e.message}};controls.append(retry)}let remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.style.color='#a52222';remove.textContent='删除任务记录';if(deletion?.status==='pending'){remove.disabled=true;remove.textContent='正在同步删除…'}remove.onclick=async()=>{if(!confirm('删除“'+(j.title||j.id)+'”？将停止该任务，把本机任务文件和相关文稿移入废纸篓。同时删除对应的千问云端记录，云端删除后无法恢复。'))return;deletionResults.set(j.id,{status:'pending',message:'正在删除并同步到千问，请稍候…'});msg.className='';msg.textContent='正在删除并同步到千问，请稍候…';remove.disabled=true;remove.textContent='正在同步删除…';try{let health=await(await fetch('/health')).json();if(!health.cloud_delete)throw Error('请先双击加载本次更新.command启用千问同步删除');await requireControls();let r=await post('/delete/'+j.id,{});if(r.deletion_result?.status==='pending'){deletionResults.set(j.id,r.deletion_result);msg.className='';renderDeletionResult(msg,r.deletion_result);await refresh();return}deletedTaskIds.add(j.id);++refreshSequence;document.querySelectorAll('article[data-task-id="'+j.id+'"]').forEach(node=>node.remove());deletionResults.delete(j.id);showDeletionResult(r.deletion_result||{status:'success',message:r.message},true);await refresh()}catch(e){let message=e.deletionResult?.message||('删除失败\n工具任务列表记录：未删除成功\n本机文稿及任务文件：未确认删除成功\n对应的千问记录：未确认删除成功\n原因：'+e.message);let report=e.deletionResult||{status:'failed',message};deletionResults.set(j.id,report);showDeletionResult(report,false);let status=card.querySelector('.delete-result');if(!status){status=document.createElement('p');status.className='delete-result';status.setAttribute('role','alert');card.append(status)}status.style.color='#a52222';renderDeletionResult(status,report);remove.disabled=false;remove.textContent='删除任务记录'}};if(j.has_document){card.querySelector('.actions').append(remove)}else{controls.append(remove)}if(controls.children.length)card.append(controls);host.append(card)}}
 function showSubmittedJob(job){if(!job)throw Error('任务请求已接收，但后台版本较旧，未返回任务记录。请加载本次更新后刷新页面确认。');++refreshSequence;deletedTaskIds.delete(job.id);renderJobs([job,...visibleJobs.filter(j=>j.id!==job.id)]);document.querySelector('article[data-task-id="'+job.id+'"]')?.scrollIntoView({block:'nearest',behavior:'smooth'});}
 async function refresh(){const sequence=++refreshSequence;try{await refreshDeletions();let jobs=await(await fetch('/jobs')).json();if(sequence!==refreshSequence)return;renderJobs(jobs);await refreshLogin()}catch(e){msg.textContent='后台连接中断，请重新启动工具。'}}
 refresh();setInterval(refresh,6000);
@@ -2108,11 +2110,12 @@ from runtime_compat import IS_WINDOWS
 ROOT = Path(__file__).resolve().parent
 WORK = ROOT / 'work'
 LEGACY_OUTPUT = Path.home() / 'Downloads' / '音视频文稿'
-OUTPUT = Path.home() / 'Downloads' / '网页视频转文字稿（由千问提供语音识别支持）'
-PREVIOUS_OUTPUT = OUTPUT.parent / '网页视频转语音识别文字稿（由千问提供支持）'
-# Preserve existing documents when upgrading an installed copy.
-if PREVIOUS_OUTPUT.is_dir() and not OUTPUT.exists():
-    PREVIOUS_OUTPUT.rename(OUTPUT)
+OUTPUT = Path.home() / 'Downloads' / '网页音视频转文字稿（由千问提供语音识别支持）'
+PREVIOUS_OUTPUTS = [OUTPUT.parent / '网页视频转文字稿（由千问提供语音识别支持）', OUTPUT.parent / '网页视频转语音识别文字稿（由千问提供支持）']
+# Preserve old installations and unfinished task paths after a name change.
+for previous in PREVIOUS_OUTPUTS:
+    if previous.is_dir() and not OUTPUT.exists():
+        previous.rename(OUTPUT)
 NOTICE = '本文稿内容为语音模型识别结果，需要注意：可能有错别字和识别不准确之处。'
 
 
@@ -3154,6 +3157,20 @@ class VideoIdentityTests(unittest.TestCase):
             with patch.object(app,'WORK',root):
                 with self.assertRaises(app.DuplicateTask):app.reject_duplicate(url='https://youtu.be/abcdefghijk?si=share')
                 app.reject_duplicate(url='https://youtu.be/abcdefghijK')
+
+class CompletionOrderTests(unittest.TestCase):
+    def test_unfinished_first_then_return_to_number_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for n,state in [(1,'failed'),(2,'completed'),(3,'completed')]:
+                job=root/'jobs'/f'{n:012x}';job.mkdir(parents=True)
+                (job/'job.json').write_text(json.dumps({'state':state,'created_at':n,'url':'https://example.com/'+str(n)}))
+            with patch.object(app,'WORK',root):
+                items=app.list_jobs()
+                self.assertEqual([i['task_number'] for i in items],[1,3,2])
+                record=root/'jobs/000000000001/job.json'
+                meta=json.loads(record.read_text());meta['state']='completed';record.write_text(json.dumps(meta))
+                self.assertEqual([i['task_number'] for i in app.list_jobs()],[3,2,1])
 ```
 
 ### FILE: test_bilibili_download.py
@@ -4400,20 +4417,20 @@ exit $result
 ```text
 {
   ".gitignore": "441ba499047830ff2c33283c180262761565e59eb322ed49d0faa5ef50c3b1c7",
-  "app.py": "6c611bdaa1dc29d32645ed9596febd4a0c72405f1f60e39fa454c67f7f5e8bdc",
+  "app.py": "501fb8528a2083e1dc94e7401c44303bee3269cc25f6d8915481455a867bdc9d",
   "bilibili_download.py": "286ed2197bb0763f3f060aea40075d0cb4a46c1252ef19a0343358e00dd40f5d",
   "browser_service.py": "4bb4e16ac5b1f0ba53a46e3df01a55b5072f4d1dcbd3c48e745aaf55d8e5136a",
   "check_recovery.py": "7fb929eabc113b13551764fe57caa4f72e7f37f6cded04a75c590fe54e1a3d2d",
   "cloud_migration.py": "cc5c02b953f404a280f0230e836ff9a5fe04f3e7002361ef9b8b8cdc244c07a0",
   "deletion_queue.py": "f9fef20b033ab62baa5fd40b4e1ce383d4bed3c8dde54f80a468417c03dc3cad",
-  "index.html": "eed7c7db46077d8fc0592e0f5437dff3a387e03e74aee194f364ac87129743b5",
+  "index.html": "4dd85c69343b7a7a157adde919849f5e821532d3f65e96da696b4eaa1a6cfbff",
   "install-windows.cmd": "181344afef4643cc95c8098d5839cdf8df98963e8d05a13991deb41c8a38c2ed",
   "install-windows.ps1": "727a49a50e928b435c2863aff20dd8b20be4b0c5662d971c71ac8a4554dbaedd",
   "install.py": "8fb062e855fb41616c65923dc4ca43808d4c710fc8919d1cb62c039a1fb2144c",
   "install.sh": "abead2c9d17bc14579905cab745be4220776c7d954a96042028c7b4855164826",
   "launch_service.py": "2cadb70ee153b678af24a6eb9e911d7e6e2ae4906ca8d3115ff8bb723d516dba",
   "qianwen_browser.py": "d2ca83f16f299db95720cfcfdc53e8e7e997cb1bd4901b1eaa9c203720fcd933",
-  "reader.py": "4805c0350c22ec75f1c087d477fa55272cf164975eafeeefb862d5375c2c8833",
+  "reader.py": "8ea94703640144267de4569456fb69d2866e3c1a215d465f24d00929d91c8365",
   "requirements.txt": "ca2ed115c7d5ef1c7d63e54519aa39795e35d48d74ac5e8b7be278ccc8e7f083",
   "runtime_compat.py": "88356cfde1ee32b4a9100f48ee374ed7e5ac0ba558f6a8626dde430c10b1191f",
   "runtime_status.py": "53e0df100829fd59b385b1fbdddb8bb0da17ff0a5ba88d91c2fb4b29ba2d5c3a",
@@ -4422,7 +4439,7 @@ exit $result
   "start-windows.cmd": "c7337ce90691fcda24e0bf19b584ff342288322681552433921f92ef399ed9b8",
   "task_controls.py": "e452af89723c6a0506012cb48a931bb7286132925ed33d56db0069ef6e29fba4",
   "task_numbering.py": "fb2249ca9dc6d7c8fb7ac28cf9e23e15d6796f544e8dc2faed6d67ca8dcbb34e",
-  "test_app.py": "9a42e7354e113fc172337ce5f9402431bc85d8694130b3cd47176d75fcd0a701",
+  "test_app.py": "c9bae3bf58bfda5fbb3fa8a8e098a3dc202ecd78e2b2a2e1cf7d6c5d91ecbd41",
   "test_bilibili_download.py": "7d880288610b8e78afb0927f074275b737b143b5b81750c4caf51d99ebe7dae1",
   "test_browser_service.py": "fa30cf65671ef804c0fee82b0cecced1a3748bbc9f2209cde584ceb8aa49a2c3",
   "test_deletion_queue.py": "172f0a40974d00804f6d7e0d0fbcdf72acc7178c1d301c7cfec678d88985db71",

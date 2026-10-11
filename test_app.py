@@ -263,3 +263,17 @@ class VideoIdentityTests(unittest.TestCase):
             with patch.object(app,'WORK',root):
                 with self.assertRaises(app.DuplicateTask):app.reject_duplicate(url='https://youtu.be/abcdefghijk?si=share')
                 app.reject_duplicate(url='https://youtu.be/abcdefghijK')
+
+class CompletionOrderTests(unittest.TestCase):
+    def test_unfinished_first_then_return_to_number_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for n,state in [(1,'failed'),(2,'completed'),(3,'completed')]:
+                job=root/'jobs'/f'{n:012x}';job.mkdir(parents=True)
+                (job/'job.json').write_text(json.dumps({'state':state,'created_at':n,'url':'https://example.com/'+str(n)}))
+            with patch.object(app,'WORK',root):
+                items=app.list_jobs()
+                self.assertEqual([i['task_number'] for i in items],[1,3,2])
+                record=root/'jobs/000000000001/job.json'
+                meta=json.loads(record.read_text());meta['state']='completed';record.write_text(json.dumps(meta))
+                self.assertEqual([i['task_number'] for i in app.list_jobs()],[3,2,1])

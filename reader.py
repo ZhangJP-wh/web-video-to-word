@@ -16,11 +16,12 @@ from runtime_compat import IS_WINDOWS
 ROOT = Path(__file__).resolve().parent
 WORK = ROOT / 'work'
 LEGACY_OUTPUT = Path.home() / 'Downloads' / '音视频文稿'
-OUTPUT = Path.home() / 'Downloads' / '网页视频转文字稿（由千问提供语音识别支持）'
-PREVIOUS_OUTPUT = OUTPUT.parent / '网页视频转语音识别文字稿（由千问提供支持）'
-# Preserve existing documents when upgrading an installed copy.
-if PREVIOUS_OUTPUT.is_dir() and not OUTPUT.exists():
-    PREVIOUS_OUTPUT.rename(OUTPUT)
+OUTPUT = Path.home() / 'Downloads' / '网页音视频转文字稿（由千问提供语音识别支持）'
+PREVIOUS_OUTPUTS = [OUTPUT.parent / '网页视频转文字稿（由千问提供语音识别支持）', OUTPUT.parent / '网页视频转语音识别文字稿（由千问提供支持）']
+# Preserve old installations and unfinished task paths after a name change.
+for previous in PREVIOUS_OUTPUTS:
+    if previous.is_dir() and not OUTPUT.exists():
+        previous.rename(OUTPUT)
 NOTICE = '本文稿内容为语音模型识别结果，需要注意：可能有错别字和识别不准确之处。'
 
 
