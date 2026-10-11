@@ -118,11 +118,22 @@ def prepare(args):
         meta = {'url': args.url, 'state': 'downloading'}
         if (job / 'job.json').exists():
             meta = json.loads((job / 'job.json').read_text(encoding="utf-8"))
+            if meta.pop('recovery_requested',False) and Path(meta.get('document','/nonexistent')).is_file():
+                save_json(job/'job.json',meta)
+                recover_saved_document(job,meta)
+                return
             if meta.get('state') == 'completed' and Path(meta.get('document', '/nonexistent')).is_file():
                 print(f'已有任务，无需重复处理：{job}', flush=True)
                 return
             if meta.get('state') == 'completed' and (job / 'raw-transcript.json').exists():
                 build_document(job)
+                return
+        cached=job/'raw-transcript.json'
+        if cached.is_file():
+            try:raw=json.loads(cached.read_text())
+            except (OSError,ValueError):raw={}
+            if raw.get('segments'):
+                build_document(job,raw)
                 return
         if meta.get('qianwen_task_failed'):
             from qianwen_browser import delete_cloud
@@ -388,6 +399,28 @@ def build_document(job, raw=None):
     save_json(job/'job.json',meta)
     cleanup_cloud_after_export(job,meta)
     return path
+
+
+def recover_saved_document(job,meta):
+    try:
+        path=Path(meta['document'])
+        report=json.loads((job/'validation.json').read_text())
+        raw=json.loads((job/'raw-transcript.json').read_text())
+        if path.parent.resolve()!=OUTPUT.resolve() or hashlib.sha256(path.read_bytes()).hexdigest()!=report['document_sha256']:
+            raise ValueError('已保存 Word 的路径或校验不一致，保留文档，未执行清理')
+        verify_document(path,meta,make_blocks(raw['segments']))
+    except (OSError,ValueError,KeyError) as error:
+        meta.update(state='failed',error=str(error));save_json(job/'job.json',meta)
+        return
+    meta['state']='completed'
+    meta.pop('error',None)
+    save_json(job/'job.json',meta)
+    if meta.get('cleanup_error') or not meta.get('temporary_files_removed'):
+        try:
+            clear_intermediate(job,meta);meta.pop('cleanup_error',None)
+        except (OSError,ValueError) as error:meta['cleanup_error']=str(error)
+        save_json(job/'job.json',meta)
+    cleanup_cloud_after_export(job,meta)
 
 
 def cleanup_cloud_after_export(job, meta):

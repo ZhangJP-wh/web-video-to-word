@@ -192,3 +192,17 @@ class CloudCleanupTests(PipelineTests):
         with patch.object(reader,'verify_document',side_effect=ValueError('损坏')),patch('qianwen_browser.delete_cloud') as delete:
             with self.assertRaises(ValueError):reader.build_document(job,raw)
         delete.assert_not_called()
+
+class SavedWordRecoveryTests(CloudCleanupTests):
+    def test_cleanup_retry_does_not_regenerate_word(self):
+        job,meta,raw=self.exported()
+        with patch('qianwen_browser.delete_cloud',side_effect=RuntimeError('busy')):
+            path=reader.build_document(job,raw)
+        before=path.read_bytes();saved=json.loads((job/'job.json').read_text())
+        def deleted(folder):
+            m=json.loads((folder/'job.json').read_text());m.update(qianwen_delete_resolved=True,qianwen_cloud_deleted=True);reader.save_json(folder/'job.json',m)
+        with patch('qianwen_browser.delete_cloud',side_effect=deleted),patch.object(reader,'build_document') as build:
+            reader.recover_saved_document(job,saved)
+            build.assert_not_called()
+        self.assertEqual(path.read_bytes(),before)
+        self.assertEqual(json.loads((job/'job.json').read_text())['cloud_cleanup_state'],'completed')

@@ -312,7 +312,7 @@ def open_login():
     return {'ok':True,'message':'正在打开千问登录窗口；登录完成后关闭该窗口即可。'}
 
 
-def enqueue(url, engine="qianwen"):
+def enqueue(url, engine="qianwen", recovery=False):
     if engine != "qianwen":
         raise ValueError("不支持的语音识别方式")
     ident = hashlib.sha256(url.encode()).hexdigest()[:12]
@@ -326,7 +326,7 @@ def enqueue(url, engine="qianwen"):
         if ident in pending:
             return ident
         meta = json.loads((folder / 'job.json').read_text(encoding="utf-8")) if (folder / 'job.json').exists() else {}
-        if meta.get('state') == 'completed' and Path(meta.get('document', '/nonexistent')).is_file():
+        if not recovery and meta.get('state') == 'completed' and Path(meta.get('document', '/nonexistent')).is_file():
             return ident
         from runtime_compat import file_lock as fcntl
         with (folder / '.prepare.lock').open('a') as lock:
@@ -337,6 +337,7 @@ def enqueue(url, engine="qianwen"):
             (folder/'.deleting').unlink(missing_ok=True)
             meta.setdefault('created_at', task_created_at(folder))
             meta.update(url=url, state='queued', engine=engine)
+            if recovery:meta['recovery_requested']=True
             meta.pop('error', None)
             save_json(folder / 'job.json', meta)
             from task_numbering import numbers
@@ -349,6 +350,35 @@ def enqueue(url, engine="qianwen"):
             start_title_lookup(ident, url)
     return ident
 
+
+self_check_lock=threading.Lock()
+last_self_check=0
+
+def self_check():
+    global last_self_check
+    with self_check_lock:
+        if time.monotonic()-last_self_check<30:return {'ok':True,'queued':0,'message':'自检已执行，正在继续未完成步骤。'}
+        last_self_check=time.monotonic()
+        queued=0
+        for item in list_jobs():
+            cloud_pending=any(item.get(k) for k in ('qianwen_submitted','qianwen_submission_attempted','qianwen_url','qianwen_upload_confirmed')) and not item.get('qianwen_delete_resolved')
+            needs=item.get('state')!='completed' or not item.get('has_document') or cloud_pending or item.get('cleanup_error')
+            if not needs:continue
+            folder=WORK/'jobs'/item['id']
+            if (folder/'.deleting').exists():continue
+            with mutex:
+                if item['id'] in pending:continue
+            from runtime_compat import file_lock
+            with (folder/'.prepare.lock').open('a') as lock:
+                try:file_lock.flock(lock,file_lock.LOCK_EX | file_lock.LOCK_NB)
+                except BlockingIOError:continue
+                file_lock.flock(lock,file_lock.LOCK_UN)
+            try:
+                enqueue(item['url'],item.get('engine','qianwen'),recovery=True)
+            except (OSError,ValueError,KeyError):
+                continue
+            queued+=1
+        return {'ok':True,'queued':queued,'message':f'自检完成，已安排 {queued} 个任务继续未完成步骤。'}
 
 submission_mutex=threading.Lock()
 
@@ -509,6 +539,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('提交内容为空或过大')
             data = json.loads(self.rfile.read(length))
             if not isinstance(data,dict):raise ValueError('提交内容必须是对象')
+            if self.path == '/self-check':
+                return self.reply(200,self_check())
             if self.path == '/jobs':
                 if not isinstance(data.get('url'),str):raise ValueError('请提交有效的网页链接')
                 return self.reply(200, submission_result(submit_url(data['url'].strip(),data.get('action')=='restart')))
@@ -548,6 +580,7 @@ if __name__ == '__main__':
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     get_deletion_queue()
     resume_jobs()
+    self_check()
     for _ in range(2):threading.Thread(target=worker, daemon=True).start()
     print(f'网页视频转语音识别文字稿（由千问提供支持）：http://{HOST}:{PORT}', flush=True)
     server.serve_forever()

@@ -198,7 +198,7 @@ YouTube 登录或人机验证由所有任务共用一个专用 Chrome 窗口及�
 
 千问轮询会检查当前任务精确匹配记录的“任务失败”状态，确认失败后停止等待，并显示黄色“重新开始任务”按钮。重启会先清理对应失败云端记录，再使用保留的本机音频重新提交，保留原任务序号。检查发生在每轮等待中，页面网络延迟可能影响同步速度。
 
-重启工具或刷新页面时，会检查未完成任务是否仍由后台运行或排队；失去执行进程的任务显示“任务已中断，进度已保留”，并在删除按钮旁提供黄色“重新开始任务”。不会把仍运行的任务误判为中断，不会自动重复提交。重启使用原任务和保存的进度；网络错误已明确失败的任务也提供同一重启按钮。
+重启工具或刷新页面时，会检查未完成任务是否仍由后台运行或排队；失去执行进程的任务显示“任务已中断，进度已保留”，并在删除按钮旁提供黄色“重新开始任务”。不会把仍运行的任务误判为中断，仍在运行的任务不会重复提交。重启使用原任务和保存的进度；网络错误已明确失败的任务也提供同一重启按钮。
 
 提交成功的接口直接返回已持久化的任务卡片信息与固定序号，页面立即显示卡片，不等待下一轮列表轮询。重复提交已完成链接会显示原记录并说明已完成，不再误报已加入队列。
 
@@ -207,6 +207,8 @@ YouTube 登录或人机验证由所有任务共用一个专用 Chrome 窗口及�
 重复检查还按平台视频 ID 匹配：YouTube 的 watch、youtu.be、shorts、embed、live 链接指向同一视频时，不受分享参数和播放起点影响，均视为重复。B 站标准视频链接忽略分享参数，但保留分 P，不同分 P 不视为重复。未知链接形式仍按完整链接比较，不仅凭标题判断。检查适用于已有本机任务记录，无需重新录入；原有完全相同文件名规则保持。
 
 页面名称与 Word 目标文件夹统一为“网页音视频转文字稿（由千问提供语音识别支持）”。列表将未完成及失败任务置顶，各组内部仍按固定序号倒序；任务成功后自动回到完成任务的原序号位置，序号和文件名不重新编号。升级会保留已有文稿，并兼容之前的输出目录路径。
+
+打开、刷新页面或重启工具时会执行一次自检，自动安排已有任务继续未完成步骤；30 秒内重复加载合并为一次自检。已通过完整性校验的 Word 不重复导出，只重试尚未完成的本机清理和千问记录清理；已保留文稿则从导出继续，其余任务使用保存的进度恢复。每次自检只安排一次重试，登录、验证或浏览器占用仍需按提示人工处理。
 
 ## 仅收到本文档：完整源码
 
@@ -564,7 +566,7 @@ def open_login():
     return {'ok':True,'message':'正在打开千问登录窗口；登录完成后关闭该窗口即可。'}
 
 
-def enqueue(url, engine="qianwen"):
+def enqueue(url, engine="qianwen", recovery=False):
     if engine != "qianwen":
         raise ValueError("不支持的语音识别方式")
     ident = hashlib.sha256(url.encode()).hexdigest()[:12]
@@ -578,7 +580,7 @@ def enqueue(url, engine="qianwen"):
         if ident in pending:
             return ident
         meta = json.loads((folder / 'job.json').read_text(encoding="utf-8")) if (folder / 'job.json').exists() else {}
-        if meta.get('state') == 'completed' and Path(meta.get('document', '/nonexistent')).is_file():
+        if not recovery and meta.get('state') == 'completed' and Path(meta.get('document', '/nonexistent')).is_file():
             return ident
         from runtime_compat import file_lock as fcntl
         with (folder / '.prepare.lock').open('a') as lock:
@@ -589,6 +591,7 @@ def enqueue(url, engine="qianwen"):
             (folder/'.deleting').unlink(missing_ok=True)
             meta.setdefault('created_at', task_created_at(folder))
             meta.update(url=url, state='queued', engine=engine)
+            if recovery:meta['recovery_requested']=True
             meta.pop('error', None)
             save_json(folder / 'job.json', meta)
             from task_numbering import numbers
@@ -601,6 +604,35 @@ def enqueue(url, engine="qianwen"):
             start_title_lookup(ident, url)
     return ident
 
+
+self_check_lock=threading.Lock()
+last_self_check=0
+
+def self_check():
+    global last_self_check
+    with self_check_lock:
+        if time.monotonic()-last_self_check<30:return {'ok':True,'queued':0,'message':'自检已执行，正在继续未完成步骤。'}
+        last_self_check=time.monotonic()
+        queued=0
+        for item in list_jobs():
+            cloud_pending=any(item.get(k) for k in ('qianwen_submitted','qianwen_submission_attempted','qianwen_url','qianwen_upload_confirmed')) and not item.get('qianwen_delete_resolved')
+            needs=item.get('state')!='completed' or not item.get('has_document') or cloud_pending or item.get('cleanup_error')
+            if not needs:continue
+            folder=WORK/'jobs'/item['id']
+            if (folder/'.deleting').exists():continue
+            with mutex:
+                if item['id'] in pending:continue
+            from runtime_compat import file_lock
+            with (folder/'.prepare.lock').open('a') as lock:
+                try:file_lock.flock(lock,file_lock.LOCK_EX | file_lock.LOCK_NB)
+                except BlockingIOError:continue
+                file_lock.flock(lock,file_lock.LOCK_UN)
+            try:
+                enqueue(item['url'],item.get('engine','qianwen'),recovery=True)
+            except (OSError,ValueError,KeyError):
+                continue
+            queued+=1
+        return {'ok':True,'queued':queued,'message':f'自检完成，已安排 {queued} 个任务继续未完成步骤。'}
 
 submission_mutex=threading.Lock()
 
@@ -761,6 +793,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('提交内容为空或过大')
             data = json.loads(self.rfile.read(length))
             if not isinstance(data,dict):raise ValueError('提交内容必须是对象')
+            if self.path == '/self-check':
+                return self.reply(200,self_check())
             if self.path == '/jobs':
                 if not isinstance(data.get('url'),str):raise ValueError('请提交有效的网页链接')
                 return self.reply(200, submission_result(submit_url(data['url'].strip(),data.get('action')=='restart')))
@@ -800,6 +834,7 @@ if __name__ == '__main__':
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     get_deletion_queue()
     resume_jobs()
+    self_check()
     for _ in range(2):threading.Thread(target=worker, daemon=True).start()
     print(f'网页视频转语音识别文字稿（由千问提供支持）：http://{HOST}:{PORT}', flush=True)
     server.serve_forever()
@@ -1152,7 +1187,7 @@ async function refreshDeletions(){try{let r=await fetch('/deletions');if(!r.ok)r
 function renderJobs(jobs){visibleJobs=jobs;jobs=jobs.filter(j=>!deletedTaskIds.has(j.id));jobs.sort((a,b)=>Number(a.state==='completed')-Number(b.state==='completed')||(a.task_number&&b.task_number?b.task_number-a.task_number:(b.created_at??historicalTaskTimes[b.id]??b.added_at??Infinity)-(a.created_at??historicalTaskTimes[a.id]??a.added_at??Infinity)));let host=document.querySelector('#jobs');host.replaceChildren();for(let j of jobs){let card=document.createElement('article');card.dataset.taskId=j.id;let h=document.createElement('h2');h.textContent=taskHeading(j);card.append(h);let p=document.createElement('p');p.textContent=(j.document&&!j.has_document)?'Word 文件已不在原保存位置，重新提交链接可生成':(stages[j.state]||'状态暂未识别：'+String(j.state));if(j.state==='interrupted')p.textContent='任务已中断，进度已保留';if(j.qianwen_task_failed&&j.state==='failed')p.textContent='千问任务失败，进度已保留';card.append(p);if(j.source_kind==='local'){let source=document.createElement('p');source.textContent=j.source_label;card.append(source)}else card.append(link('原网页',j.url));let deletion=deletionResults.get(j.id)||j.deletion_result;if(deletion){let status=document.createElement('p');status.className='delete-result';status.setAttribute('role','alert');status.style.color=deletion.status==='failed'?'#a52222':'#8b4520';renderDeletionResult(status,deletion);card.append(status)}if(j.error){let err=document.createElement('p');err.textContent=j.error;card.append(err)}if(j.cloud_cleanup_state){let cloud=document.createElement('p');cloud.textContent=j.cloud_cleanup_state==='pending'?'Word 已保存，正在删除对应的千问记录…':j.cloud_cleanup_state==='completed'?'对应的千问记录已清理。':'Word 已保存；千问记录尚未清理：'+(j.cloud_cleanup_error||'请稍后在千问中检查');card.append(cloud)}if(j.cleanup_error){let note=document.createElement('p');note.textContent='Word 已生成，但部分临时文件未清理：'+j.cleanup_error;card.append(note)}if(j.has_document){let actions=document.createElement('p');actions.className='actions';actions.append(link('查看 Word 文稿','/preview/'+j.id,'action'));let reveal=document.createElement('button');reveal.type='button';reveal.className='secondary';reveal.textContent='打开文档所在位置';let revealStatus=document.createElement('small');revealStatus.setAttribute('role','status');reveal.onclick=async()=>{reveal.disabled=true;revealStatus.textContent='正在打开文件夹…';try{await post('/reveal/'+j.id,{});revealStatus.textContent='已打开 Finder 文件夹。';msg.textContent='已打开文档所在的 Finder 文件夹。'}catch(e){revealStatus.textContent='打开失败：'+e.message;msg.textContent='打开失败：'+e.message}finally{reveal.disabled=false}};actions.append(reveal);actions.append(revealStatus);card.append(actions);let note=document.createElement('small');note.textContent=j.temporary_files_removed?(j.media_trashed?'原音视频已移入废纸篓，临时音轨已清理。':'原音视频与临时音轨已清理。'):'Word 内容未经人工校对。';card.append(note)}let controls=document.createElement('p');controls.className='actions';if(j.state==='youtube_verifying'){let resume=document.createElement('button');resume.className='retry-task';resume.textContent='已关闭验证弹窗，重新开始任务';resume.onclick=async()=>{resume.disabled=true;try{let result=await post('/youtube/confirm/'+j.id,{});msg.textContent=result.message;await refresh()}catch(e){msg.textContent=e.message;resume.disabled=false}};controls.append(resume)}if(j.state==='failed'||j.state==='login_required'||j.state==='interrupted'){let retry=document.createElement('button');retry.textContent='重新开始任务';retry.className='retry-task';retry.onclick=async()=>{try{await post('/jobs',{url:j.url,engine:'qianwen',action:'restart'});await refresh()}catch(e){msg.textContent=e.message}};controls.append(retry)}let remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.style.color='#a52222';remove.textContent='删除任务记录';if(deletion?.status==='pending'){remove.disabled=true;remove.textContent='正在同步删除…'}remove.onclick=async()=>{if(!confirm('删除“'+(j.title||j.id)+'”？将停止该任务，把本机任务文件和相关文稿移入废纸篓。同时删除对应的千问云端记录，云端删除后无法恢复。'))return;deletionResults.set(j.id,{status:'pending',message:'正在删除并同步到千问，请稍候…'});msg.className='';msg.textContent='正在删除并同步到千问，请稍候…';remove.disabled=true;remove.textContent='正在同步删除…';try{let health=await(await fetch('/health')).json();if(!health.cloud_delete)throw Error('请先双击加载本次更新.command启用千问同步删除');await requireControls();let r=await post('/delete/'+j.id,{});if(r.deletion_result?.status==='pending'){deletionResults.set(j.id,r.deletion_result);msg.className='';renderDeletionResult(msg,r.deletion_result);await refresh();return}deletedTaskIds.add(j.id);++refreshSequence;document.querySelectorAll('article[data-task-id="'+j.id+'"]').forEach(node=>node.remove());deletionResults.delete(j.id);showDeletionResult(r.deletion_result||{status:'success',message:r.message},true);await refresh()}catch(e){let message=e.deletionResult?.message||('删除失败\n工具任务列表记录：未删除成功\n本机文稿及任务文件：未确认删除成功\n对应的千问记录：未确认删除成功\n原因：'+e.message);let report=e.deletionResult||{status:'failed',message};deletionResults.set(j.id,report);showDeletionResult(report,false);let status=card.querySelector('.delete-result');if(!status){status=document.createElement('p');status.className='delete-result';status.setAttribute('role','alert');card.append(status)}status.style.color='#a52222';renderDeletionResult(status,report);remove.disabled=false;remove.textContent='删除任务记录'}};if(j.has_document){card.querySelector('.actions').append(remove)}else{controls.append(remove)}if(controls.children.length)card.append(controls);host.append(card)}}
 function showSubmittedJob(job){if(!job)throw Error('任务请求已接收，但后台版本较旧，未返回任务记录。请加载本次更新后刷新页面确认。');++refreshSequence;deletedTaskIds.delete(job.id);renderJobs([job,...visibleJobs.filter(j=>j.id!==job.id)]);document.querySelector('article[data-task-id="'+job.id+'"]')?.scrollIntoView({block:'nearest',behavior:'smooth'});}
 async function refresh(){const sequence=++refreshSequence;try{await refreshDeletions();let jobs=await(await fetch('/jobs')).json();if(sequence!==refreshSequence)return;renderJobs(jobs);await refreshLogin()}catch(e){msg.textContent='后台连接中断，请重新启动工具。'}}
-refresh();setInterval(refresh,6000);
+async function initialCheck(){try{let result=await post('/self-check',{});msg.textContent=result.message}catch(e){msg.textContent='自动自检未完成：'+e.message}await refresh()}initialCheck();setInterval(refresh,6000);
 </script></html>
 ```
 
@@ -2212,11 +2247,22 @@ def prepare(args):
         meta = {'url': args.url, 'state': 'downloading'}
         if (job / 'job.json').exists():
             meta = json.loads((job / 'job.json').read_text(encoding="utf-8"))
+            if meta.pop('recovery_requested',False) and Path(meta.get('document','/nonexistent')).is_file():
+                save_json(job/'job.json',meta)
+                recover_saved_document(job,meta)
+                return
             if meta.get('state') == 'completed' and Path(meta.get('document', '/nonexistent')).is_file():
                 print(f'已有任务，无需重复处理：{job}', flush=True)
                 return
             if meta.get('state') == 'completed' and (job / 'raw-transcript.json').exists():
                 build_document(job)
+                return
+        cached=job/'raw-transcript.json'
+        if cached.is_file():
+            try:raw=json.loads(cached.read_text())
+            except (OSError,ValueError):raw={}
+            if raw.get('segments'):
+                build_document(job,raw)
                 return
         if meta.get('qianwen_task_failed'):
             from qianwen_browser import delete_cloud
@@ -2482,6 +2528,28 @@ def build_document(job, raw=None):
     save_json(job/'job.json',meta)
     cleanup_cloud_after_export(job,meta)
     return path
+
+
+def recover_saved_document(job,meta):
+    try:
+        path=Path(meta['document'])
+        report=json.loads((job/'validation.json').read_text())
+        raw=json.loads((job/'raw-transcript.json').read_text())
+        if path.parent.resolve()!=OUTPUT.resolve() or hashlib.sha256(path.read_bytes()).hexdigest()!=report['document_sha256']:
+            raise ValueError('已保存 Word 的路径或校验不一致，保留文档，未执行清理')
+        verify_document(path,meta,make_blocks(raw['segments']))
+    except (OSError,ValueError,KeyError) as error:
+        meta.update(state='failed',error=str(error));save_json(job/'job.json',meta)
+        return
+    meta['state']='completed'
+    meta.pop('error',None)
+    save_json(job/'job.json',meta)
+    if meta.get('cleanup_error') or not meta.get('temporary_files_removed'):
+        try:
+            clear_intermediate(job,meta);meta.pop('cleanup_error',None)
+        except (OSError,ValueError) as error:meta['cleanup_error']=str(error)
+        save_json(job/'job.json',meta)
+    cleanup_cloud_after_export(job,meta)
 
 
 def cleanup_cloud_after_export(job, meta):
@@ -3171,6 +3239,17 @@ class CompletionOrderTests(unittest.TestCase):
                 record=root/'jobs/000000000001/job.json'
                 meta=json.loads(record.read_text());meta['state']='completed';record.write_text(json.dumps(meta))
                 self.assertEqual([i['task_number'] for i in app.list_jobs()],[3,2,1])
+
+class SelfCheckTests(unittest.TestCase):
+    def test_retries_cleanup_and_interrupted_only_once(self):
+        records=[{'id':'000000000001','state':'completed','has_document':True,'url':'https://a','qianwen_url':'https://cloud'}, {'id':'000000000002','state':'failed','url':'https://b'}, {'id':'000000000003','state':'completed','has_document':True,'url':'https://c','qianwen_delete_resolved':True}]
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for item in records:(root/'jobs'/item['id']).mkdir(parents=True)
+            with patch.object(app,'WORK',root),patch.object(app,'last_self_check',0),patch.object(app,'pending',set()),patch('app.list_jobs',return_value=records),patch('app.enqueue') as queue:
+                self.assertEqual(app.self_check()['queued'],2)
+                app.self_check();self.assertEqual(queue.call_count,2)
+                self.assertTrue(all(c.kwargs['recovery'] for c in queue.call_args_list))
 ```
 
 ### FILE: test_bilibili_download.py
@@ -3858,6 +3937,20 @@ class CloudCleanupTests(PipelineTests):
         with patch.object(reader,'verify_document',side_effect=ValueError('损坏')),patch('qianwen_browser.delete_cloud') as delete:
             with self.assertRaises(ValueError):reader.build_document(job,raw)
         delete.assert_not_called()
+
+class SavedWordRecoveryTests(CloudCleanupTests):
+    def test_cleanup_retry_does_not_regenerate_word(self):
+        job,meta,raw=self.exported()
+        with patch('qianwen_browser.delete_cloud',side_effect=RuntimeError('busy')):
+            path=reader.build_document(job,raw)
+        before=path.read_bytes();saved=json.loads((job/'job.json').read_text())
+        def deleted(folder):
+            m=json.loads((folder/'job.json').read_text());m.update(qianwen_delete_resolved=True,qianwen_cloud_deleted=True);reader.save_json(folder/'job.json',m)
+        with patch('qianwen_browser.delete_cloud',side_effect=deleted),patch.object(reader,'build_document') as build:
+            reader.recover_saved_document(job,saved)
+            build.assert_not_called()
+        self.assertEqual(path.read_bytes(),before)
+        self.assertEqual(json.loads((job/'job.json').read_text())['cloud_cleanup_state'],'completed')
 ```
 
 ### FILE: test_runtime_compat.py
@@ -4417,20 +4510,20 @@ exit $result
 ```text
 {
   ".gitignore": "441ba499047830ff2c33283c180262761565e59eb322ed49d0faa5ef50c3b1c7",
-  "app.py": "501fb8528a2083e1dc94e7401c44303bee3269cc25f6d8915481455a867bdc9d",
+  "app.py": "3ad3b24fbf7dfd1fc13f6abd4ebfd33d4eba3605719603238ccc1af70aa003a5",
   "bilibili_download.py": "286ed2197bb0763f3f060aea40075d0cb4a46c1252ef19a0343358e00dd40f5d",
   "browser_service.py": "4bb4e16ac5b1f0ba53a46e3df01a55b5072f4d1dcbd3c48e745aaf55d8e5136a",
   "check_recovery.py": "7fb929eabc113b13551764fe57caa4f72e7f37f6cded04a75c590fe54e1a3d2d",
   "cloud_migration.py": "cc5c02b953f404a280f0230e836ff9a5fe04f3e7002361ef9b8b8cdc244c07a0",
   "deletion_queue.py": "f9fef20b033ab62baa5fd40b4e1ce383d4bed3c8dde54f80a468417c03dc3cad",
-  "index.html": "4dd85c69343b7a7a157adde919849f5e821532d3f65e96da696b4eaa1a6cfbff",
+  "index.html": "0ec2adb7678f839d05024cfbda8e9e70c1e1e0f682f93605961797c446120842",
   "install-windows.cmd": "181344afef4643cc95c8098d5839cdf8df98963e8d05a13991deb41c8a38c2ed",
   "install-windows.ps1": "727a49a50e928b435c2863aff20dd8b20be4b0c5662d971c71ac8a4554dbaedd",
   "install.py": "8fb062e855fb41616c65923dc4ca43808d4c710fc8919d1cb62c039a1fb2144c",
   "install.sh": "abead2c9d17bc14579905cab745be4220776c7d954a96042028c7b4855164826",
   "launch_service.py": "2cadb70ee153b678af24a6eb9e911d7e6e2ae4906ca8d3115ff8bb723d516dba",
   "qianwen_browser.py": "d2ca83f16f299db95720cfcfdc53e8e7e997cb1bd4901b1eaa9c203720fcd933",
-  "reader.py": "8ea94703640144267de4569456fb69d2866e3c1a215d465f24d00929d91c8365",
+  "reader.py": "70acaaf1df60274388e88abc957c129b01d633bcff5d198a7239202cfc1e51bb",
   "requirements.txt": "ca2ed115c7d5ef1c7d63e54519aa39795e35d48d74ac5e8b7be278ccc8e7f083",
   "runtime_compat.py": "88356cfde1ee32b4a9100f48ee374ed7e5ac0ba558f6a8626dde430c10b1191f",
   "runtime_status.py": "53e0df100829fd59b385b1fbdddb8bb0da17ff0a5ba88d91c2fb4b29ba2d5c3a",
@@ -4439,14 +4532,14 @@ exit $result
   "start-windows.cmd": "c7337ce90691fcda24e0bf19b584ff342288322681552433921f92ef399ed9b8",
   "task_controls.py": "e452af89723c6a0506012cb48a931bb7286132925ed33d56db0069ef6e29fba4",
   "task_numbering.py": "fb2249ca9dc6d7c8fb7ac28cf9e23e15d6796f544e8dc2faed6d67ca8dcbb34e",
-  "test_app.py": "c9bae3bf58bfda5fbb3fa8a8e098a3dc202ecd78e2b2a2e1cf7d6c5d91ecbd41",
+  "test_app.py": "8b8c31457a8e10dd5e4dd12424b54eeb101cb98368108d83643d8a1659003b97",
   "test_bilibili_download.py": "7d880288610b8e78afb0927f074275b737b143b5b81750c4caf51d99ebe7dae1",
   "test_browser_service.py": "fa30cf65671ef804c0fee82b0cecced1a3748bbc9f2209cde584ceb8aa49a2c3",
   "test_deletion_queue.py": "172f0a40974d00804f6d7e0d0fbcdf72acc7178c1d301c7cfec678d88985db71",
   "test_export_download.py": "9a9df755dd836be1ffdabde04ea1da8021258db75be2c8b89c39c5b48bb3f605",
   "test_install.py": "5ecdd4f27fc1761c89a27fd5d623377f05315a318cbb622bbd615686798b4941",
   "test_qianwen.py": "c6714e95259548f920bc8be68002d40c655aa9c5cfc30b0653bda3d37f6e374a",
-  "test_reader.py": "4289023d7dca27570089bd22a6b7890494bcd78d6a2f4976d2ed1a4bf8333dc7",
+  "test_reader.py": "6fa5bec1d12e33b21e2df64e4d6588df0a9c90b88e45f6275a4e3d58eeee0036",
   "test_runtime_compat.py": "e7e4d7ddc223a5586ab803f7969a4a6eb69861f64d1257b48f02ade15a939188",
   "test_runtime_status.py": "4b255845c0a0fdb89f76f0fbd04d43d0162c35428ebef9ff3724470abbe6baca",
   "test_task_controls.py": "4c7ef80bd87e091c6140d660cacd406f932048ba89809b4a9236e1b327d3b9b5",

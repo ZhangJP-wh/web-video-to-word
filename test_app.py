@@ -277,3 +277,14 @@ class CompletionOrderTests(unittest.TestCase):
                 record=root/'jobs/000000000001/job.json'
                 meta=json.loads(record.read_text());meta['state']='completed';record.write_text(json.dumps(meta))
                 self.assertEqual([i['task_number'] for i in app.list_jobs()],[3,2,1])
+
+class SelfCheckTests(unittest.TestCase):
+    def test_retries_cleanup_and_interrupted_only_once(self):
+        records=[{'id':'000000000001','state':'completed','has_document':True,'url':'https://a','qianwen_url':'https://cloud'}, {'id':'000000000002','state':'failed','url':'https://b'}, {'id':'000000000003','state':'completed','has_document':True,'url':'https://c','qianwen_delete_resolved':True}]
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for item in records:(root/'jobs'/item['id']).mkdir(parents=True)
+            with patch.object(app,'WORK',root),patch.object(app,'last_self_check',0),patch.object(app,'pending',set()),patch('app.list_jobs',return_value=records),patch('app.enqueue') as queue:
+                self.assertEqual(app.self_check()['queued'],2)
+                app.self_check();self.assertEqual(queue.call_count,2)
+                self.assertTrue(all(c.kwargs['recovery'] for c in queue.call_args_list))
