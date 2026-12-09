@@ -189,6 +189,18 @@ def task_created_at(folder):
     return getattr(stat, 'st_birthtime', stat.st_mtime)
 
 
+def job_has_summary(item):
+    """True when the Word file already has a same-name Markdown with content."""
+    document = item.get('document') or ''
+    path = Path(document)
+    if not path.is_file():
+        return False
+    try:
+        return saved_summary_markdown(path) is not None
+    except (OSError, UnicodeError):
+        return False
+
+
 def list_jobs():
     from task_numbering import numbers
     numbering=numbers(WORK)
@@ -205,6 +217,7 @@ def list_jobs():
                 item['title'] = json.loads(title_path.read_text(encoding="utf-8")).get('title')
             item['created_at'] = item.get('created_at', task_created_at(path.parent))
             item['has_document'] = bool(item.get('document') and Path(item['document']).is_file())
+            item['has_summary'] = job_has_summary(item)
             items.append(item)
         except (ValueError, OSError):
             pass
@@ -217,6 +230,7 @@ def submission_result(ident):
     item=json.loads((folder/'job.json').read_text())
     item.update(id=ident,task_number=numbers(WORK)[ident])
     item['has_document']=bool(item.get('document') and Path(item['document']).is_file())
+    item['has_summary']=job_has_summary(item)
     return {'id':ident,'job':item}
 
 

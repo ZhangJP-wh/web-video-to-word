@@ -242,6 +242,26 @@ class SummaryEndpointTests(unittest.TestCase):
             self.assertFalse(saved.with_name(saved.name + '.partial').exists())
             self.assertEqual((job / 'job.json').read_text(encoding='utf-8'), job_before)
 
+    def test_job_list_reports_a_saved_summary_without_rewriting_the_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job, output, path = self.fixture(root)
+            saved = output / '12 - 示例文稿.md'
+            job_before = (job / 'job.json').read_text(encoding='utf-8')
+            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output):
+                missing = app.list_jobs()
+                self.assertEqual(len(missing), 1)
+                self.assertFalse(missing[0]['has_summary'])
+                saved.write_text(' \n\t', encoding='utf-8')
+                blank = app.list_jobs()
+                self.assertFalse(blank[0]['has_summary'])
+                saved.write_text('## 已经保存\n\n1. 要点\n', encoding='utf-8')
+                ready = app.list_jobs()
+            self.assertTrue(ready[0]['has_summary'])
+            self.assertTrue(ready[0]['has_document'])
+            self.assertEqual((job / 'job.json').read_text(encoding='utf-8'), job_before)
+            self.assertNotIn('has_summary', job_before)
+
     def test_missing_word_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
