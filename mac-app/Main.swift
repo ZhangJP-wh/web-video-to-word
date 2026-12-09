@@ -5,7 +5,7 @@ final class ToolWindowBridge: NSObject, WKScriptMessageHandler {
  var baseFrame: NSRect?
  func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
   guard let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
-  let extra = min(1200, max(200, CGFloat((body["extra"] as? NSNumber)?.doubleValue ?? 560)))
+  let extra = min(1200, max(200, CGFloat((body["extra"] as? NSNumber)?.doubleValue ?? 680)))
   DispatchQueue.main.async { [weak self] in self?.apply(action: action, extra: extra) }
  }
  func apply(action: String, extra: CGFloat) {
