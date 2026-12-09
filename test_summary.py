@@ -148,15 +148,60 @@ class SummaryEndpointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             job, output, path = self.fixture(root)
-            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch('summary_api.summarize_document', return_value='## 示例提纲\n\n1. 正文要点'):
+            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch('summary_api.summarize_document', return_value='## 示例提纲\n\n1. 正文要点') as generate:
                 result = app.summarize_job(job.name)
             saved = output / '12 - 示例文稿.md'
             self.assertTrue(result['saved'])
+            self.assertFalse(result['from_file'])
+            generate.assert_called_once()
             self.assertEqual(result['filename'], saved.name)
             self.assertEqual(saved.read_text(encoding='utf-8'), '## 示例提纲\n\n1. 正文要点\n')
             self.assertIn('<h2>示例提纲</h2>', result['html'])
             self.assertIn('<ol><li>正文要点</li></ol>', result['html'])
             self.assertNotIn('## 示例提纲', result['html'])
+
+    def test_existing_markdown_skips_the_api_and_keeps_the_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job, output, path = self.fixture(root)
+            saved = output / '12 - 示例文稿.md'
+            saved.write_text('## 已经保存\n\n1. 不要重算\n', encoding='utf-8')
+            job_before = (job / 'job.json').read_text(encoding='utf-8')
+            config = root / 'summary-api.local.json'
+            config.write_text(json.dumps({'url': 'https://saved.example/v1', 'api_key': 'do-not-touch', 'model': 'demo'}), encoding='utf-8')
+            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch.dict(os.environ, {**CLEAN_ENV, 'SUMMARY_API_CONFIG': str(config)}, clear=False), patch('summary_api.summarize_document', side_effect=AssertionError('API should not be called')):
+                result = app.summarize_job(job.name)
+            self.assertTrue(result['from_file'])
+            self.assertTrue(result['saved'])
+            self.assertEqual(result['markdown'], '## 已经保存\n\n1. 不要重算\n')
+            self.assertIn('<h2>已经保存</h2>', result['html'])
+            self.assertEqual(saved.read_text(encoding='utf-8'), '## 已经保存\n\n1. 不要重算\n')
+            self.assertEqual((job / 'job.json').read_text(encoding='utf-8'), job_before)
+            self.assertEqual(config.read_text(encoding='utf-8'), json.dumps({'url': 'https://saved.example/v1', 'api_key': 'do-not-touch', 'model': 'demo'}))
+            self.assertNotIn('do-not-touch', json.dumps(result))
+
+    def test_missing_markdown_calls_the_api(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job, output, path = self.fixture(root)
+            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch('summary_api.summarize_document', return_value='## 新总结\n\n1. 要点') as generate:
+                result = app.summarize_job(job.name)
+            generate.assert_called_once()
+            self.assertFalse(result['from_file'])
+            self.assertEqual((output / '12 - 示例文稿.md').read_text(encoding='utf-8'), '## 新总结\n\n1. 要点\n')
+
+    def test_empty_markdown_calls_the_api(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job, output, path = self.fixture(root)
+            saved = output / '12 - 示例文稿.md'
+            for blank in ('', ' \n\t\n'):
+                saved.write_text(blank, encoding='utf-8')
+                with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch('summary_api.summarize_document', return_value='## 补上的总结\n\n1. 要点') as generate:
+                    result = app.summarize_job(job.name)
+                generate.assert_called_once()
+                self.assertFalse(result['from_file'])
+                self.assertEqual(saved.read_text(encoding='utf-8'), '## 补上的总结\n\n1. 要点\n')
 
     def test_missing_word_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -196,6 +241,7 @@ class SummaryEndpointTests(unittest.TestCase):
                     self.assertEqual(response.status, 200)
                     self.assertTrue(payload['saved'])
                     self.assertEqual((output / '12 - 示例文稿.md').read_text(encoding='utf-8'), '## 已完成\n\n1. 要点\n')
+                    self.assertFalse(payload['from_file'])
         finally:
             server.shutdown()
             server.server_close()

@@ -97,11 +97,11 @@ bash install.sh --start-only --open  # 启动已安装工具并验证；不重�
 
 ## 快速总结
 
-Word 已经生成的任务，在“Word 已生成，可以查看”这几个字的紧右边有天蓝色“快速总结”按钮，同一行，中间只留一小段间距。文稿还在生成时没有这个按钮。第一次点击展开右侧总结；再点同一篇则收起；右边正显示另一篇时，点这一篇会换成这一篇的总结并保持展开。点“收起”也同样收起。展开后，同一个窗口向右变宽，右侧白色总结框的上缘与被总结的那张任务卡白色区域的上缘对齐。下缘按总结页自己的内容往下展开，把填写项或总结全文显示完整；页面不够高时整页滚动，不在白框内部再裁切。生成过程中显示“正在总结…”，完成后按 Markdown 排版显示标题、序号和列表。点“收起”可回到原来的宽度。
+Word 已经生成的任务，在“Word 已生成，可以查看”这几个字的紧右边有天蓝色“快速总结”按钮，同一行，中间只留一小段间距。文稿还在生成时没有这个按钮。第一次点击展开右侧总结；再点同一篇则收起；右边正显示另一篇时，点这一篇会换成这一篇的总结并保持展开。点“收起”也同样收起。展开后，同一个窗口向右变宽，右侧白色总结框的上缘与被总结的那张任务卡白色区域的上缘对齐。下缘按总结页自己的内容往下展开，把填写项或总结全文显示完整；页面不够高时整页滚动，不在白框内部再裁切。还没有可显示的总结时，生成过程中显示“正在总结…”，完成后按 Markdown 排版显示标题、序号和列表。点“收起”可回到原来的宽度。
 
-总结写成与该 Word 完全同名的 `.md`，保存在同一个“下载/网页音视频转文字稿（由千问提供语音识别支持）”文件夹。
+总结写成与该 Word 完全同名的 `.md`，保存在同一个“下载/网页音视频转文字稿（由千问提供语音识别支持）”文件夹。再次点开时，如果这个文件已经有内容，就直接显示它，不再请求总结 API，也不把它当成 API 已经接通。文件不存在，或文件是空的，才会请求 API 并保存。同一页里来回切换时，先马上显示刚才看过的文字，再以文件夹里的文件为准；两边不一致就显示文件。
 
-总结 API 还没有内置地址。没有配置时，右侧总结页提示“还没有配置 API”，并可以在同一页填写地址、密钥和模型。保存后写入本机 `summary-api.local.json`（已在 `.gitignore` 中，不要提交）。密钥框是密码框，保存后页面只显示“已保存密钥”，不再显示完整密钥。密钥框留空表示不修改已经保存的密钥。也可以设置环境变量 `SUMMARY_API_URL`、`SUMMARY_API_KEY`、`SUMMARY_API_MODEL`。环境变量优先于本页保存的值；如果被盖过，总结页会写明哪一项仍以环境变量为准。保存后会自动发一个很短的请求测试 API，不是整篇总结。测试通过，或一次总结成功，填写框会收起，总结最下面显示“API连接正常”和“更改API”。测试或之后的总结发现 API 不可用时，填写框保持显示，并写出原因。
+总结 API 还没有内置地址。没有配置时，右侧总结页提示“还没有配置 API”，并可以在同一页填写地址、密钥和模型。保存后写入本机 `summary-api.local.json`（已在 `.gitignore` 中，不要提交）。密钥框是密码框，保存后页面只显示“已保存密钥”，不再显示完整密钥。密钥框留空表示不修改已经保存的密钥。也可以设置环境变量 `SUMMARY_API_URL`、`SUMMARY_API_KEY`、`SUMMARY_API_MODEL`。环境变量优先于本页保存的值；如果被盖过，总结页会写明哪一项仍以环境变量为准。保存后会自动发一个很短的请求测试 API，不是整篇总结。测试通过，或一次真正请求 API 并成功的总结，填写框会收起，总结最下面显示“API连接正常”和“更改API”。只是打开已经保存的 Markdown，不会变成“API连接正常”。测试或之后的总结发现 API 不可用时，填写框保持显示，并写出原因。
 
 默认请求是常见的对话补全格式：POST 到该地址，密钥放在 `Authorization: Bearer`，正文是 `messages`。系统提示词在 `summary_prompt.txt`，要求在尽量不遗漏要点的前提下，用提纲或带序号的段落总结，并且只返回 Markdown。返回内容取 `choices[0].message.content`。如果服务的请求或返回形状不同，只改 `summary_api.py` 里的 `request_summary` 和 `parse_summary`。
 
@@ -362,12 +362,27 @@ def reveal_document(ident):
         raise ValueError('Mac 未能打开 Finder。请从 Finder 双击启动文件，在正常环境中重启网页服务后再试。')
 
 
+def saved_summary_markdown(path):
+    """Sibling Markdown with the same base name. Missing or blank files are not a summary."""
+    target = Path(path).with_suffix('.md')
+    if not target.is_file():
+        return None
+    text = target.read_text(encoding='utf-8')
+    if not text.strip():
+        return None
+    return text
+
+
 def summarize_job(ident):
-    """Send one finished Word document to the replaceable summary API and save sibling Markdown."""
+    """Show the saved sibling Markdown, or call the summary API when that file is missing or empty."""
     from summary_api import markdown_to_html, summarize_document
     path = document_path(ident)
-    markdown = summarize_document(path)
     target = path.with_suffix('.md')
+    existing = saved_summary_markdown(path)
+    if existing is not None:
+        return {'ok': True, 'markdown': existing, 'html': markdown_to_html(existing),
+                'filename': target.name, 'saved': True, 'save_error': '', 'from_file': True}
+    markdown = summarize_document(path)
     saved = True
     save_error = ''
     try:
@@ -379,7 +394,7 @@ def summarize_job(ident):
         saved = False
         save_error = '总结已生成，但未能写入 Markdown 文件。'
     return {'ok': True, 'markdown': markdown, 'html': markdown_to_html(markdown),
-            'filename': target.name, 'saved': saved, 'save_error': save_error}
+            'filename': target.name, 'saved': saved, 'save_error': save_error, 'from_file': False}
 
 
 
@@ -1244,9 +1259,11 @@ function unnumberedHeading(j){let title=j.title;if(j.state==='queued')return '�
 function link(text,url,style){let a=document.createElement('a');a.textContent=text;a.href=url;if(style)a.className=style;return a}
 async function refreshDeletions(){try{let r=await fetch('/deletions');if(!r.ok)return;let reports=await r.json();for(let [id,report] of Object.entries(reports)){if(report.status==='pending'){deletionResults.set(id,report)}else if(deletionResults.get(id)?.status==='pending'){if(report.status==='success'){deletedTaskIds.add(id);deletionResults.delete(id);showDeletionResult(report,true)}else{deletionResults.set(id,report);showDeletionResult(report,false)}}}}catch(e){}}
 function canQuickSummary(job){return !!job&&!!job.has_document}
-const SUMMARY_EXTRA=680;let summaryBaseWidth=null;let summaryRequest=0;let summaryTaskId=null;
+const SUMMARY_EXTRA=680;let summaryBaseWidth=null;let summaryRequest=0;let summaryTaskId=null;const summaryMemory=new Map();
 function alignSummaryCard(){if(!document.body.classList.contains('summary-open')||!summaryTaskId)return;const article=document.querySelector('article[data-task-id="'+summaryTaskId+'"]');const pane=document.querySelector('#summary-pane');const card=document.querySelector('#summary-card');if(!article||!pane||!card)return;const top=article.getBoundingClientRect().top-pane.getBoundingClientRect().top;pane.style.paddingTop=Math.max(0,Math.round(top))+'px';card.style.height='auto';card.style.top=''}
 function summaryClickAction(open,currentId,jobId){return open&&currentId===jobId?'close':'show'}
+function summaryMarksApiConnected(result){return !!result&&result.from_file!==true}
+function summaryPendingWait(hasMemory){return hasMemory?400:160}
 function toolWindowBridge(){return window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.toolWindow}
 function expandSummaryWindow(){const bridge=toolWindowBridge();if(bridge){bridge.postMessage({action:'expand',extra:SUMMARY_EXTRA});return}if(summaryBaseWidth==null)summaryBaseWidth=window.outerWidth;const before=window.outerWidth;const target=summaryBaseWidth+SUMMARY_EXTRA;try{window.resizeTo(target,window.outerHeight)}catch(e){}if(Math.abs(window.outerWidth-before)<8){try{window.resizeBy(target-window.outerWidth,0)}catch(e){}}}
 function restoreSummaryWindow(){const bridge=toolWindowBridge();if(bridge){bridge.postMessage({action:'restore'});return}if(summaryBaseWidth!=null){try{window.resizeTo(summaryBaseWidth,window.outerHeight)}catch(e){}}}
@@ -1255,7 +1272,8 @@ function applySummaryConfig(data){document.querySelector('#summary-api-url').val
 async function loadSummaryConfig(){try{const response=await fetch('/summary/config');const data=await response.json();if(!response.ok)throw Error(data.error||'暂时无法读取总结 API 配置');applySummaryConfig(data)}catch(e){document.querySelector('#summary-api-note').textContent=e.message}}
 function openSummaryPane(){document.body.classList.add('summary-open');const pane=document.querySelector('#summary-pane');pane.hidden=false;expandSummaryWindow();loadSummaryConfig();alignSummaryCard();requestAnimationFrame(()=>requestAnimationFrame(alignSummaryCard))}
 function closeSummaryPane(){summaryTaskId=null;document.body.classList.remove('summary-open');document.querySelector('#summary-pane').hidden=true;restoreSummaryWindow()}
-async function startSummary(job){if(summaryClickAction(document.body.classList.contains('summary-open'),summaryTaskId,job.id)==='close'){++summaryRequest;closeSummaryPane();return}const seq=++summaryRequest;summaryTaskId=job.id;openSummaryPane();const task=document.querySelector('#summary-task');const resultBox=document.querySelector('#summary-result');const saved=document.querySelector('#summary-saved');task.textContent=taskHeading(job);saved.textContent='';saved.style.color='';resultBox.className='pending';resultBox.textContent='正在总结…';alignSummaryCard();try{const result=await post('/summary/'+job.id,{});if(seq!==summaryRequest)return;resultBox.className='';if(result.html)resultBox.innerHTML=result.html;else resultBox.textContent=result.markdown||'';saved.style.color=result.saved?'#176538':'#a52222';saved.textContent=result.saved?('已保存在 Word 同一文件夹，文件名：'+result.filename):(result.save_error||'未能保存 Markdown 文件');setApiConnected(true);alignSummaryCard()}catch(e){if(seq!==summaryRequest)return;resultBox.className='error';resultBox.textContent=e.message||'总结失败';if(e.apiFailed)setApiConnected(false);alignSummaryCard()}}
+function showStoredSummary(result,resultBox,saved){resultBox.className='';if(result.html)resultBox.innerHTML=result.html;else resultBox.textContent=result.markdown||'';saved.style.color=result.saved?'#176538':'#a52222';saved.textContent=result.saved?('已保存在 Word 同一文件夹，文件名：'+result.filename):(result.save_error||'未能保存 Markdown 文件')}
+async function startSummary(job){if(summaryClickAction(document.body.classList.contains('summary-open'),summaryTaskId,job.id)==='close'){++summaryRequest;closeSummaryPane();return}const seq=++summaryRequest;summaryTaskId=job.id;openSummaryPane();const task=document.querySelector('#summary-task');const resultBox=document.querySelector('#summary-result');const saved=document.querySelector('#summary-saved');task.textContent=taskHeading(job);const remembered=summaryMemory.get(job.id);if(remembered)showStoredSummary(remembered,resultBox,saved);else{saved.textContent='';saved.style.color='';resultBox.className='';resultBox.textContent=''}alignSummaryCard();const pendingTimer=setTimeout(()=>{if(seq!==summaryRequest)return;resultBox.className='pending';resultBox.textContent='正在总结…';alignSummaryCard()},summaryPendingWait(!!remembered));try{const result=await post('/summary/'+job.id,{});clearTimeout(pendingTimer);summaryMemory.set(job.id,result);if(seq!==summaryRequest)return;showStoredSummary(result,resultBox,saved);if(summaryMarksApiConnected(result))setApiConnected(true);alignSummaryCard()}catch(e){clearTimeout(pendingTimer);if(seq!==summaryRequest)return;resultBox.className='error';resultBox.textContent=e.message||'总结失败';if(e.apiFailed)setApiConnected(false);alignSummaryCard()}}
 document.querySelector('#summary-api-edit').onclick=()=>setApiConnected(false);
 document.querySelector('#summary-api-form').onsubmit=async e=>{e.preventDefault();const note=document.querySelector('#summary-api-note');note.textContent='正在保存并测试 API…';try{const response=await fetch('/summary/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:document.querySelector('#summary-api-url').value.trim(),api_key:document.querySelector('#summary-api-key').value,model:document.querySelector('#summary-api-model').value.trim()})});const savedConfig=await response.json();if(savedConfig.file_url!==undefined||savedConfig.has_file_key!==undefined)applySummaryConfig(savedConfig);if(!response.ok||savedConfig.api_ok===false){setApiConnected(false);note.textContent=savedConfig.error||'API 无法使用';return}if(document.querySelector('#summary-result').textContent==='还没有配置 API')document.querySelector('#summary-result').textContent='';setApiConnected(true);alignSummaryCard()}catch(err){setApiConnected(false);note.textContent=err.message}};
 window.addEventListener('resize',alignSummaryCard);window.addEventListener('scroll',alignSummaryCard,true);if(window.ResizeObserver){const summaryResize=new ResizeObserver(()=>alignSummaryCard());summaryResize.observe(document.querySelector('#tool'))}
@@ -4710,15 +4728,60 @@ class SummaryEndpointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             job, output, path = self.fixture(root)
-            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch('summary_api.summarize_document', return_value='## 示例提纲\n\n1. 正文要点'):
+            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch('summary_api.summarize_document', return_value='## 示例提纲\n\n1. 正文要点') as generate:
                 result = app.summarize_job(job.name)
             saved = output / '12 - 示例文稿.md'
             self.assertTrue(result['saved'])
+            self.assertFalse(result['from_file'])
+            generate.assert_called_once()
             self.assertEqual(result['filename'], saved.name)
             self.assertEqual(saved.read_text(encoding='utf-8'), '## 示例提纲\n\n1. 正文要点\n')
             self.assertIn('<h2>示例提纲</h2>', result['html'])
             self.assertIn('<ol><li>正文要点</li></ol>', result['html'])
             self.assertNotIn('## 示例提纲', result['html'])
+
+    def test_existing_markdown_skips_the_api_and_keeps_the_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job, output, path = self.fixture(root)
+            saved = output / '12 - 示例文稿.md'
+            saved.write_text('## 已经保存\n\n1. 不要重算\n', encoding='utf-8')
+            job_before = (job / 'job.json').read_text(encoding='utf-8')
+            config = root / 'summary-api.local.json'
+            config.write_text(json.dumps({'url': 'https://saved.example/v1', 'api_key': 'do-not-touch', 'model': 'demo'}), encoding='utf-8')
+            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch.dict(os.environ, {**CLEAN_ENV, 'SUMMARY_API_CONFIG': str(config)}, clear=False), patch('summary_api.summarize_document', side_effect=AssertionError('API should not be called')):
+                result = app.summarize_job(job.name)
+            self.assertTrue(result['from_file'])
+            self.assertTrue(result['saved'])
+            self.assertEqual(result['markdown'], '## 已经保存\n\n1. 不要重算\n')
+            self.assertIn('<h2>已经保存</h2>', result['html'])
+            self.assertEqual(saved.read_text(encoding='utf-8'), '## 已经保存\n\n1. 不要重算\n')
+            self.assertEqual((job / 'job.json').read_text(encoding='utf-8'), job_before)
+            self.assertEqual(config.read_text(encoding='utf-8'), json.dumps({'url': 'https://saved.example/v1', 'api_key': 'do-not-touch', 'model': 'demo'}))
+            self.assertNotIn('do-not-touch', json.dumps(result))
+
+    def test_missing_markdown_calls_the_api(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job, output, path = self.fixture(root)
+            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch('summary_api.summarize_document', return_value='## 新总结\n\n1. 要点') as generate:
+                result = app.summarize_job(job.name)
+            generate.assert_called_once()
+            self.assertFalse(result['from_file'])
+            self.assertEqual((output / '12 - 示例文稿.md').read_text(encoding='utf-8'), '## 新总结\n\n1. 要点\n')
+
+    def test_empty_markdown_calls_the_api(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job, output, path = self.fixture(root)
+            saved = output / '12 - 示例文稿.md'
+            for blank in ('', ' \n\t\n'):
+                saved.write_text(blank, encoding='utf-8')
+                with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch('summary_api.summarize_document', return_value='## 补上的总结\n\n1. 要点') as generate:
+                    result = app.summarize_job(job.name)
+                generate.assert_called_once()
+                self.assertFalse(result['from_file'])
+                self.assertEqual(saved.read_text(encoding='utf-8'), '## 补上的总结\n\n1. 要点\n')
 
     def test_missing_word_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -4758,6 +4821,7 @@ class SummaryEndpointTests(unittest.TestCase):
                     self.assertEqual(response.status, 200)
                     self.assertTrue(payload['saved'])
                     self.assertEqual((output / '12 - 示例文稿.md').read_text(encoding='utf-8'), '## 已完成\n\n1. 要点\n')
+                    self.assertFalse(payload['from_file'])
         finally:
             server.shutdown()
             server.server_close()
@@ -5425,13 +5489,13 @@ exit $result
 ```text
 {
   ".gitignore": "7f32c715a9c1995a9563b98a37a35eee83cebaea5e26a57c28885d09973e1afe",
-  "app.py": "cf8e49808746cbbe7f56e6b415bd80c9de468af39811c0d616a149a1141c85ff",
+  "app.py": "555596b8d56903f0085abca699f94aa4e234e725771345e1530b488737fb7b10",
   "bilibili_download.py": "286ed2197bb0763f3f060aea40075d0cb4a46c1252ef19a0343358e00dd40f5d",
   "browser_service.py": "4bb4e16ac5b1f0ba53a46e3df01a55b5072f4d1dcbd3c48e745aaf55d8e5136a",
   "check_recovery.py": "7fb929eabc113b13551764fe57caa4f72e7f37f6cded04a75c590fe54e1a3d2d",
   "cloud_migration.py": "cc5c02b953f404a280f0230e836ff9a5fe04f3e7002361ef9b8b8cdc244c07a0",
   "deletion_queue.py": "f9fef20b033ab62baa5fd40b4e1ce383d4bed3c8dde54f80a468417c03dc3cad",
-  "index.html": "189694aa0744d369e8705dd9a10fed75490bc7037dc3af73d20d76e2aa8c6220",
+  "index.html": "c24a5b444009d8917b085c4003851579903fde4c2388440de2e6994f09dd8475",
   "install-windows.cmd": "181344afef4643cc95c8098d5839cdf8df98963e8d05a13991deb41c8a38c2ed",
   "install-windows.ps1": "727a49a50e928b435c2863aff20dd8b20be4b0c5662d971c71ac8a4554dbaedd",
   "install.py": "33f6b66fd112a1218aa3e8c79af91cc0f731acdf7a0bd457422e8dab99c38651",
@@ -5461,7 +5525,7 @@ exit $result
   "test_reader.py": "6fa5bec1d12e33b21e2df64e4d6588df0a9c90b88e45f6275a4e3d58eeee0036",
   "test_runtime_compat.py": "e7e4d7ddc223a5586ab803f7969a4a6eb69861f64d1257b48f02ade15a939188",
   "test_runtime_status.py": "4b255845c0a0fdb89f76f0fbd04d43d0162c35428ebef9ff3724470abbe6baca",
-  "test_summary.py": "93bc298b90237f783721998334b9c289c3e3bda2f050649ea09903febaed5c31",
+  "test_summary.py": "e84ec8cfb332508c9884cf8673238fc1a370929662ba6c533a3abb327ab717a1",
   "test_task_controls.py": "4c7ef80bd87e091c6140d660cacd406f932048ba89809b4a9236e1b327d3b9b5",
   "test_task_numbering.py": "0c1223029045edc6ff1210b2376505722b4e30f62ba4ab33c7d340042925afc8",
   "test_youtube_verification.py": "80a4e86f691f5d8996ee4db7c21663f59becec74bda71a5045ba45385c2bb5dc",

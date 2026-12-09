@@ -95,12 +95,27 @@ def reveal_document(ident):
         raise ValueError('Mac 未能打开 Finder。请从 Finder 双击启动文件，在正常环境中重启网页服务后再试。')
 
 
+def saved_summary_markdown(path):
+    """Sibling Markdown with the same base name. Missing or blank files are not a summary."""
+    target = Path(path).with_suffix('.md')
+    if not target.is_file():
+        return None
+    text = target.read_text(encoding='utf-8')
+    if not text.strip():
+        return None
+    return text
+
+
 def summarize_job(ident):
-    """Send one finished Word document to the replaceable summary API and save sibling Markdown."""
+    """Show the saved sibling Markdown, or call the summary API when that file is missing or empty."""
     from summary_api import markdown_to_html, summarize_document
     path = document_path(ident)
-    markdown = summarize_document(path)
     target = path.with_suffix('.md')
+    existing = saved_summary_markdown(path)
+    if existing is not None:
+        return {'ok': True, 'markdown': existing, 'html': markdown_to_html(existing),
+                'filename': target.name, 'saved': True, 'save_error': '', 'from_file': True}
+    markdown = summarize_document(path)
     saved = True
     save_error = ''
     try:
@@ -112,7 +127,7 @@ def summarize_job(ident):
         saved = False
         save_error = '总结已生成，但未能写入 Markdown 文件。'
     return {'ok': True, 'markdown': markdown, 'html': markdown_to_html(markdown),
-            'filename': target.name, 'saved': saved, 'save_error': save_error}
+            'filename': target.name, 'saved': saved, 'save_error': save_error, 'from_file': False}
 
 
 
