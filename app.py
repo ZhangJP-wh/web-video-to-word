@@ -591,8 +591,15 @@ class Handler(BaseHTTPRequestHandler):
                 reveal_document(match.group(1))
                 return self.reply(200, {'ok': True})
             if self.path == '/summary/config':
-                from summary_api import save_local_config
-                return self.reply(200, save_local_config(data))
+                from summary_api import SummaryError, probe_summary_api, save_local_config
+                described = save_local_config(data)
+                try:
+                    probe_summary_api()
+                except SummaryError as error:
+                    described.update(api_ok=False, error=str(error), api_failed=True)
+                    return self.reply(400, described)
+                described['api_ok'] = True
+                return self.reply(200, described)
             summary = re.fullmatch(r'/summary/([0-9a-f]{12})', self.path)
             if summary:
                 return self.reply(200, summarize_job(summary.group(1)))
@@ -601,7 +608,10 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
             return self.reply(409,{'error':str(error),'duplicate':True,'task_numbers':error.task_numbers})
         except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
-            self.reply(400, {'error': str(error)})
+            payload = {'error': str(error)}
+            if getattr(error, 'api_failed', False):
+                payload['api_failed'] = True
+            self.reply(400, payload)
 
 
 if __name__ == '__main__':

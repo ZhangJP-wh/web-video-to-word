@@ -254,13 +254,24 @@ class SummaryConfigFormTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / 'summary-api.local.json'
                 env = {**CLEAN_ENV, 'SUMMARY_API_CONFIG': str(path)}
-                with patch.object(app, 'PORT', port), patch.dict(os.environ, env, clear=False):
+                from io import BytesIO
+
+                class Response(BytesIO):
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *args):
+                        self.close()
+
+                payload = json.dumps({'choices': [{'message': {'content': '好'}}]}).encode()
+                with patch.object(app, 'PORT', port), patch.dict(os.environ, env, clear=False), patch('urllib.request.urlopen', return_value=Response(payload)):
                     conn = http.client.HTTPConnection('127.0.0.1', port)
                     conn.request('POST', '/summary/config', body=json.dumps({'url': 'https://saved.example/v1', 'api_key': secret, 'model': 'demo'}).encode(), headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
                     response = conn.getresponse()
                     posted = response.read().decode()
                     conn.close()
                     self.assertEqual(response.status, 200)
+                    self.assertTrue(json.loads(posted)['api_ok'])
                     self.assertNotIn(secret, posted)
                     conn = http.client.HTTPConnection('127.0.0.1', port)
                     conn.request('GET', '/summary/config')
@@ -269,6 +280,67 @@ class SummaryConfigFormTests(unittest.TestCase):
                     self.assertNotIn(secret, fetched)
                     self.assertTrue(json.loads(fetched)['has_file_key'])
                     self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['api_key'], secret)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+
+class ApiProbeTests(unittest.TestCase):
+    def test_probe_is_a_one_token_request_without_the_document_or_key(self):
+        from io import BytesIO
+        secret = 'probe-secret-do-not-log'
+        seen = {}
+
+        class Response(BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+        def capture(request, timeout=None, context=None):
+            seen['body'] = json.loads(request.data.decode())
+            seen['timeout'] = timeout
+            seen['auth'] = request.get_header('Authorization')
+            return Response(json.dumps({'choices': [{'message': {'content': '好'}}]}).encode())
+
+        missing = Path(tempfile.mkdtemp()) / 'missing.json'
+        env = {**CLEAN_ENV, 'SUMMARY_API_URL': 'https://api.example/v1', 'SUMMARY_API_KEY': secret, 'SUMMARY_API_MODEL': 'demo-model', 'SUMMARY_API_CONFIG': str(missing)}
+        with patch.dict(os.environ, env, clear=False), patch('urllib.request.urlopen', side_effect=capture):
+            self.assertEqual(summary_api.probe_summary_api(), {'ok': True})
+        self.assertEqual(seen['body']['messages'], [{'role': 'user', 'content': '请只回复：好'}])
+        self.assertEqual(seen['body']['max_tokens'], 1)
+        self.assertEqual(seen['body']['model'], 'demo-model')
+        self.assertEqual(seen['timeout'], 30)
+        self.assertNotIn(secret, json.dumps(seen['body']))
+        self.assertEqual(seen['auth'], 'Bearer ' + secret)
+
+    def test_failed_probe_keeps_the_saved_file_and_hides_the_key(self):
+        import http.client
+        secret = 'failed-probe-secret'
+        server = ThreadingHTTPServer(('127.0.0.1', 0), app.Handler)
+        port = server.server_port
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / 'summary-api.local.json'
+                env = {**CLEAN_ENV, 'SUMMARY_API_CONFIG': str(path)}
+                with patch.object(app, 'PORT', port), patch.dict(os.environ, env, clear=False), patch('urllib.request.urlopen', side_effect=urllib.error.URLError(ConnectionRefusedError())):
+                    conn = http.client.HTTPConnection('127.0.0.1', port)
+                    conn.request('POST', '/summary/config', body=json.dumps({'url': 'https://saved.example/v1', 'api_key': secret, 'model': 'demo'}).encode(), headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
+                    response = conn.getresponse()
+                    posted = response.read().decode()
+                    conn.close()
+                self.assertEqual(response.status, 400)
+                body = json.loads(posted)
+                self.assertFalse(body['api_ok'])
+                self.assertTrue(body['api_failed'])
+                self.assertIn('无法连接', body['error'])
+                self.assertTrue(body['has_file_key'])
+                self.assertNotIn(secret, posted)
+                self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['api_key'], secret)
         finally:
             server.shutdown()
             server.server_close()

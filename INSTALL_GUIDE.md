@@ -101,7 +101,7 @@ Word 已经生成的任务，在“Word 已生成，可以查看”这几个字�
 
 总结写成与该 Word 完全同名的 `.md`，保存在同一个“下载/网页音视频转文字稿（由千问提供语音识别支持）”文件夹。
 
-总结 API 还没有内置地址。没有配置时，右侧总结页提示“还没有配置 API”，并可以在同一页填写地址、密钥和模型。保存后写入本机 `summary-api.local.json`（已在 `.gitignore` 中，不要提交）。密钥框是密码框，保存后页面只显示“已保存密钥”，不再显示完整密钥。密钥框留空表示不修改已经保存的密钥。也可以设置环境变量 `SUMMARY_API_URL`、`SUMMARY_API_KEY`、`SUMMARY_API_MODEL`。环境变量优先于本页保存的值；如果被盖过，总结页会写明哪一项仍以环境变量为准。
+总结 API 还没有内置地址。没有配置时，右侧总结页提示“还没有配置 API”，并可以在同一页填写地址、密钥和模型。保存后写入本机 `summary-api.local.json`（已在 `.gitignore` 中，不要提交）。密钥框是密码框，保存后页面只显示“已保存密钥”，不再显示完整密钥。密钥框留空表示不修改已经保存的密钥。也可以设置环境变量 `SUMMARY_API_URL`、`SUMMARY_API_KEY`、`SUMMARY_API_MODEL`。环境变量优先于本页保存的值；如果被盖过，总结页会写明哪一项仍以环境变量为准。保存后会自动发一个很短的请求测试 API，不是整篇总结。测试通过，或一次总结成功，填写框会收起，总结最下面显示“API连接正常”和“更改API”。测试或之后的总结发现 API 不可用时，填写框保持显示，并写出原因。
 
 默认请求是常见的对话补全格式：POST 到该地址，密钥放在 `Authorization: Bearer`，正文是 `messages`。系统提示词在 `summary_prompt.txt`，要求在尽量不遗漏要点的前提下，用提纲或带序号的段落总结，并且只返回 Markdown。返回内容取 `choices[0].message.content`。如果服务的请求或返回形状不同，只改 `summary_api.py` 里的 `request_summary` 和 `parse_summary`。
 
@@ -858,8 +858,15 @@ class Handler(BaseHTTPRequestHandler):
                 reveal_document(match.group(1))
                 return self.reply(200, {'ok': True})
             if self.path == '/summary/config':
-                from summary_api import save_local_config
-                return self.reply(200, save_local_config(data))
+                from summary_api import SummaryError, probe_summary_api, save_local_config
+                described = save_local_config(data)
+                try:
+                    probe_summary_api()
+                except SummaryError as error:
+                    described.update(api_ok=False, error=str(error), api_failed=True)
+                    return self.reply(400, described)
+                described['api_ok'] = True
+                return self.reply(200, described)
             summary = re.fullmatch(r'/summary/([0-9a-f]{12})', self.path)
             if summary:
                 return self.reply(200, summarize_job(summary.group(1)))
@@ -868,7 +875,10 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
             return self.reply(409,{'error':str(error),'duplicate':True,'task_numbers':error.task_numbers})
         except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
-            self.reply(400, {'error': str(error)})
+            payload = {'error': str(error)}
+            if getattr(error, 'api_failed', False):
+                payload['api_failed'] = True
+            self.reply(400, payload)
 
 
 if __name__ == '__main__':
@@ -1187,7 +1197,7 @@ body{font:16px/1.7 -apple-system,BlinkMacSystemFont,sans-serif;color:#24322d;bac
 #url::placeholder{color:#757575;opacity:1}#upload-zone{background:#fff;color:#757575;font:inherit;text-align:center;border:1px dashed #c6d1ca;border-radius:8px;padding:12px 14px;cursor:pointer;flex-basis:100%;box-sizing:border-box}#file-name{display:block;font-size:14px;color:#000}#form input[type=url]{order:0}#form button{order:1}#upload-zone{order:2}#qianwen-login{background:#004B93;border-color:#004B93}#qianwen-login:hover{background:#003B75}#form button{background:#D65A00;border-color:#D65A00}#form button:hover{background:#B94D00}.retry-task{background:#FFD54F;border-color:#FFD54F;color:#24322d}.retry-task:hover{background:#FFC928;border-color:#FFC928}#runtime-show{background:#169bb4;border-color:#169bb4}#runtime-show:hover{background:#127e93}#runtime-dialog{width:min(850px,90vw);max-height:85vh;border:1px solid #c6d1ca;border-radius:12px;overflow:auto}#runtime-dialog img{max-width:100%;border:1px solid #ddd}#runtime-dialog::backdrop{background:#0005}.tool-logo{width:122px;height:122px;object-fit:contain;flex:none;margin-right:16px;transform:translate(-6.67px,-3px);transform-origin:top left}h1{display:flex;align-items:flex-start;line-height:1;margin-bottom:16px}.tool-title{color:#287FB8;font-size:58px;line-height:1;font-weight:inherit;min-width:0}.tool-title-main,.tool-title-support{display:block}.tool-title-support{font-size:39px;margin-top:8px;margin-left:-.58em}@media(max-width:800px){.tool-title{font-size:clamp(20px,5.5vw,58px)}.tool-title-support{font-size:.6724em;margin-top:.1333em}.tool-logo{width:2.1034em;height:2.1034em}h1{font-size:clamp(20px,5.5vw,58px)}}.title-actions{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px}.title-actions button{font-size:14px;padding:6px 10px;font-weight:normal}article{margin-right:24px}article h2{line-height:1.3;margin-top:10px;margin-bottom:8px}article>p:not(.actions){line-height:1.35;margin-top:8px;margin-bottom:8px}@media(max-width:600px){article{margin-right:0}}article .action{background:#16A34A;border-color:#16A34A;color:#fff}article .action:hover{background:#15803D;border-color:#15803D}
 .status-line{display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:nowrap}.quick-summary{margin:0;background:#1593D4;border-color:#1593D4;color:#fff;padding:6px 14px;white-space:nowrap}.quick-summary:hover{background:#0E7EB8;border-color:#0E7EB8}
 #workspace{display:flex;align-items:flex-start}#summary-pane[hidden]{display:none}body.summary-open{max-width:1600px}body.summary-open #workspace{width:1600px;gap:32px;align-items:stretch}body.summary-open #tool{flex:0 0 920px;width:920px;max-width:920px}#summary-pane{position:relative;flex:1 1 648px;min-width:648px}
-.summary-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px;flex:none}.summary-head h2{margin:0;font-size:25px;line-height:1.3;color:#1593D4}#summary-collapse{font-size:16px}.summary-task{margin:0 0 8px;font-weight:bold;flex:none}.summary-card{position:relative;width:100%;box-sizing:border-box;overflow:visible;background:#fff;border:1px solid #e0e7e1;border-radius:12px;padding:16px 18px;font-size:18px}.summary-body{overflow:visible;line-height:1.65}.summary-body.pending{color:#62736b}.summary-body.error{color:#a52222;font-weight:bold}.summary-saved{flex:none;margin:8px 0 0}.summary-body h1{font-size:27px;line-height:1.35;margin:8px 0}.summary-body h2{font-size:23px;line-height:1.35;margin:16px 0 8px}.summary-body h3{font-size:19px;line-height:1.35;margin:14px 0 6px}.summary-body p{margin:8px 0}.summary-body ol,.summary-body ul{margin:8px 0;padding-left:1.4em}.summary-body li{margin:4px 0}.summary-body code,.summary-body pre{background:#eef3f0;border-radius:6px}.summary-body code{padding:0 4px}.summary-body pre{padding:12px;overflow:auto}.summary-saved{color:#176538}#summary-api-form{margin:8px 0 0;padding-top:8px;border-top:1px solid #e0e7e1}#summary-api-form p{margin:4px 0}#summary-api-form label{display:block;margin:4px 0 2px}#summary-api-form input{width:100%;box-sizing:border-box;padding:4px 8px}#summary-api-form button{background:#1593D4;border-color:#1593D4;color:#fff;padding:6px 14px}#summary-api-key-state{color:#176538}#summary-api-note{color:#8b4520}#summary-result.pending{color:#62736b}#summary-result.error{color:#a52222;font-weight:bold}</style>
+.summary-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px;flex:none}.summary-head h2{margin:0;font-size:25px;line-height:1.3;color:#1593D4}#summary-collapse{font-size:16px}.summary-task{margin:0 0 8px;font-weight:bold;flex:none}.summary-card{position:relative;width:100%;box-sizing:border-box;overflow:visible;background:#fff;border:1px solid #e0e7e1;border-radius:12px;padding:16px 18px;font-size:18px}.summary-body{overflow:visible;line-height:1.65}.summary-body.pending{color:#62736b}.summary-body.error{color:#a52222;font-weight:bold}.summary-saved{flex:none;margin:8px 0 0}.summary-body h1{font-size:27px;line-height:1.35;margin:8px 0}.summary-body h2{font-size:23px;line-height:1.35;margin:16px 0 8px}.summary-body h3{font-size:19px;line-height:1.35;margin:14px 0 6px}.summary-body p{margin:8px 0}.summary-body ol,.summary-body ul{margin:8px 0;padding-left:1.4em}.summary-body li{margin:4px 0}.summary-body code,.summary-body pre{background:#eef3f0;border-radius:6px}.summary-body code{padding:0 4px}.summary-body pre{padding:12px;overflow:auto}.summary-saved{color:#176538}#summary-api-form{margin:8px 0 0;padding-top:8px;border-top:1px solid #e0e7e1}#summary-api-form[hidden]{display:none}#summary-api-form p{margin:4px 0}#summary-api-form label{display:block;margin:4px 0 2px}#summary-api-form input{width:100%;box-sizing:border-box;padding:4px 8px}#summary-api-form button{background:#1593D4;border-color:#1593D4;color:#fff;padding:6px 14px}#summary-api-status{display:flex;align-items:center;gap:8px;margin:10px 0 0;font-size:14px;color:#176538}#summary-api-status[hidden]{display:none}#summary-api-edit{font-size:13px;padding:2px 8px;background:#fff;color:#245441;border:1px solid #c6d1ca}#summary-api-key-state{color:#176538}#summary-api-note{color:#8b4520}#summary-result.pending{color:#62736b}#summary-result.error{color:#a52222;font-weight:bold}</style>
 <div id="workspace"><div id="tool">
 <h1><img class="tool-logo" src="/icons/app-icon.svg" alt="工具Logo"><span class="tool-title"><span class="tool-title-main">网页音视频转文字稿</span><span class="tool-title-support">（由千问提供语音识别支持）</span></span></h1>
 <div class="title-actions"><button type="button" id="qianwen-login">正在验证登录</button> <button type="button" id="runtime-show">显示任务状态</button></div>
@@ -1199,7 +1209,7 @@ body{font:16px/1.7 -apple-system,BlinkMacSystemFont,sans-serif;color:#24322d;bac
 <div id="jobs"></div>
 <dialog id="runtime-dialog"><button id="runtime-close" type="button">关闭状态窗口</button><h2>后台任务状态</h2><p>关闭此窗口只隐藏显示，不会停止后台任务。页面截图每几秒更新。</p><div id="runtime-content"></div></dialog>
 </div>
-<aside id="summary-pane" hidden aria-label="快速总结"><div class="summary-card" id="summary-card"><div class="summary-head"><h2>快速总结</h2><button type="button" id="summary-collapse" class="secondary">收起</button></div><p id="summary-task" class="summary-task"></p><div id="summary-body" class="summary-body"><div id="summary-result"></div><form id="summary-api-form" autocomplete="off"><p>填写总结 API</p><label>地址<input id="summary-api-url" name="summary-api-url" type="url" autocomplete="off" placeholder="https://你的服务/v1/chat/completions"></label><label>密钥<input id="summary-api-key" name="summary-api-key" type="password" autocomplete="new-password" placeholder="没有密钥可留空"></label><p id="summary-api-key-state"></p><label>模型<input id="summary-api-model" name="summary-api-model" type="text" autocomplete="off" placeholder="可选"></label><button type="submit">保存</button><p id="summary-api-note"></p></form></div><p id="summary-saved" class="summary-saved"></p></div></aside>
+<aside id="summary-pane" hidden aria-label="快速总结"><div class="summary-card" id="summary-card"><div class="summary-head"><h2>快速总结</h2><button type="button" id="summary-collapse" class="secondary">收起</button></div><p id="summary-task" class="summary-task"></p><div id="summary-body" class="summary-body"><div id="summary-result"></div><p id="summary-api-status" hidden><span>API连接正常</span><button type="button" id="summary-api-edit">更改API</button></p><form id="summary-api-form" autocomplete="off"><p>填写总结 API</p><label>地址<input id="summary-api-url" name="summary-api-url" type="url" autocomplete="off" placeholder="https://你的服务/v1/chat/completions"></label><label>密钥<input id="summary-api-key" name="summary-api-key" type="password" autocomplete="new-password" placeholder="没有密钥可留空"></label><p id="summary-api-key-state"></p><label>模型<input id="summary-api-model" name="summary-api-model" type="text" autocomplete="off" placeholder="可选"></label><button type="submit">保存</button><p id="summary-api-note"></p></form></div><p id="summary-saved" class="summary-saved"></p></div></aside>
 </div>
 <script>
 
@@ -1220,7 +1230,7 @@ document.querySelector('#qianwen-login').onclick=async()=>{try{await requireCont
 let loginPrompted=false;
 async function refreshLogin(){try{let h=await(await fetch('/health')).json();if(!h.task_controls){document.querySelector('#login-status').textContent='新功能需要加载本次更新';return}let s=await(await fetch('/qianwen/status')).json();let verified=s.status==='valid'&&Date.now()/1000-s.checked_at<180;document.querySelector('#qianwen-login').textContent=verified?'已登录千问':s.status==='required'?'需登录千问':s.check_error?'登录状态待确认':'正在验证登录';if(verified)loginPrompted=false;if(s.status==='required'&&!loginPrompted){loginPrompted=true;alert('千问未登录或登录已失效，请点击标题旁的登录按钮，完成登录后重试任务。');}let text=s.window_open?'请在千问窗口中完成登录，完成后关闭窗口':s.status==='required'?'千问需要重新登录，请点击标题旁的“登录或打开千问”按钮':s.last_success?'最近成功转写：'+new Date(s.last_success*1000).toLocaleString()+'；任务中会继续验证登录':'登录状态待验证，可能千问未登录；首次使用请点击“登录或打开千问”完成登录';document.querySelector('#login-status').textContent=s.error||(s.check_error?'暂时无法验证千问登录：'+s.check_error:text);if(s.error&&msg.textContent.startsWith('正在打开千问登录窗口')){msg.textContent='打开失败：'+s.error;msg.style.color='#a52222'}}catch(e){document.querySelector('#login-status').textContent='暂时无法读取登录状态'}}
 function showDuplicate(numbers){let dialog=document.querySelector('#duplicate-warning');if(!dialog){dialog=document.createElement('dialog');dialog.id='duplicate-warning';let text=document.createElement('p');text.style.color='#c62828';text.style.fontWeight='bold';text.setAttribute('role','alert');dialog.append(text);let close=document.createElement('button');close.textContent='知道了';close.onclick=()=>dialog.close();dialog.append(close);document.body.append(dialog)}dialog.querySelector('p').textContent='当前任务有重复。与序号 '+numbers.join('、')+' 的任务记录重复。';if(!dialog.open)dialog.showModal();msg.style.color='#c62828';msg.style.fontWeight='bold';}
-async function post(url,data){let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});let j=await r.json();if(!r.ok){if(j.duplicate)showDuplicate(j.task_numbers);let error=Error(j.error);error.deletionResult=j.deletion_result;throw error}return j}
+async function post(url,data){let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});let j=await r.json();if(!r.ok){if(j.duplicate)showDuplicate(j.task_numbers);let error=Error(j.error);error.deletionResult=j.deletion_result;error.apiFailed=!!j.api_failed;throw error}return j}
 let selectedFile=null;
 const zone=document.querySelector('#upload-zone'),picker=document.querySelector('#media-file'),urlInput=document.querySelector('#url');
 function selectFile(file){if(!file)return;selectedFile=file;urlInput.value='';document.querySelector('#file-name').textContent=file.name}
@@ -1240,12 +1250,14 @@ function summaryClickAction(open,currentId,jobId){return open&&currentId===jobId
 function toolWindowBridge(){return window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.toolWindow}
 function expandSummaryWindow(){const bridge=toolWindowBridge();if(bridge){bridge.postMessage({action:'expand',extra:SUMMARY_EXTRA});return}if(summaryBaseWidth==null)summaryBaseWidth=window.outerWidth;const before=window.outerWidth;const target=summaryBaseWidth+SUMMARY_EXTRA;try{window.resizeTo(target,window.outerHeight)}catch(e){}if(Math.abs(window.outerWidth-before)<8){try{window.resizeBy(target-window.outerWidth,0)}catch(e){}}}
 function restoreSummaryWindow(){const bridge=toolWindowBridge();if(bridge){bridge.postMessage({action:'restore'});return}if(summaryBaseWidth!=null){try{window.resizeTo(summaryBaseWidth,window.outerHeight)}catch(e){}}}
+function setApiConnected(connected){document.querySelector('#summary-api-form').hidden=connected;document.querySelector('#summary-api-status').hidden=!connected;if(connected)document.querySelector('#summary-api-note').textContent=''}
 function applySummaryConfig(data){document.querySelector('#summary-api-url').value=data.file_url||'';document.querySelector('#summary-api-model').value=data.file_model||'';const key=document.querySelector('#summary-api-key');key.value='';document.querySelector('#summary-api-key-state').textContent=data.has_file_key?'已保存密钥':'尚未保存密钥';document.querySelector('#summary-api-note').textContent=data.notice||''}
 async function loadSummaryConfig(){try{const response=await fetch('/summary/config');const data=await response.json();if(!response.ok)throw Error(data.error||'暂时无法读取总结 API 配置');applySummaryConfig(data)}catch(e){document.querySelector('#summary-api-note').textContent=e.message}}
 function openSummaryPane(){document.body.classList.add('summary-open');const pane=document.querySelector('#summary-pane');pane.hidden=false;expandSummaryWindow();loadSummaryConfig();alignSummaryCard();requestAnimationFrame(()=>requestAnimationFrame(alignSummaryCard))}
 function closeSummaryPane(){summaryTaskId=null;document.body.classList.remove('summary-open');document.querySelector('#summary-pane').hidden=true;restoreSummaryWindow()}
-async function startSummary(job){if(summaryClickAction(document.body.classList.contains('summary-open'),summaryTaskId,job.id)==='close'){++summaryRequest;closeSummaryPane();return}const seq=++summaryRequest;summaryTaskId=job.id;openSummaryPane();const task=document.querySelector('#summary-task');const resultBox=document.querySelector('#summary-result');const saved=document.querySelector('#summary-saved');task.textContent=taskHeading(job);saved.textContent='';saved.style.color='';resultBox.className='pending';resultBox.textContent='正在总结…';alignSummaryCard();try{const result=await post('/summary/'+job.id,{});if(seq!==summaryRequest)return;resultBox.className='';if(result.html)resultBox.innerHTML=result.html;else resultBox.textContent=result.markdown||'';saved.style.color=result.saved?'#176538':'#a52222';saved.textContent=result.saved?('已保存在 Word 同一文件夹，文件名：'+result.filename):(result.save_error||'未能保存 Markdown 文件');alignSummaryCard()}catch(e){if(seq!==summaryRequest)return;resultBox.className='error';resultBox.textContent=e.message||'总结失败';alignSummaryCard()}}
-document.querySelector('#summary-api-form').onsubmit=async e=>{e.preventDefault();const note=document.querySelector('#summary-api-note');note.textContent='正在保存…';try{const savedConfig=await post('/summary/config',{url:document.querySelector('#summary-api-url').value.trim(),api_key:document.querySelector('#summary-api-key').value,model:document.querySelector('#summary-api-model').value.trim()});applySummaryConfig(savedConfig);note.textContent='已保存到本机。'+(savedConfig.notice||'')}catch(err){note.textContent=err.message}};
+async function startSummary(job){if(summaryClickAction(document.body.classList.contains('summary-open'),summaryTaskId,job.id)==='close'){++summaryRequest;closeSummaryPane();return}const seq=++summaryRequest;summaryTaskId=job.id;openSummaryPane();const task=document.querySelector('#summary-task');const resultBox=document.querySelector('#summary-result');const saved=document.querySelector('#summary-saved');task.textContent=taskHeading(job);saved.textContent='';saved.style.color='';resultBox.className='pending';resultBox.textContent='正在总结…';alignSummaryCard();try{const result=await post('/summary/'+job.id,{});if(seq!==summaryRequest)return;resultBox.className='';if(result.html)resultBox.innerHTML=result.html;else resultBox.textContent=result.markdown||'';saved.style.color=result.saved?'#176538':'#a52222';saved.textContent=result.saved?('已保存在 Word 同一文件夹，文件名：'+result.filename):(result.save_error||'未能保存 Markdown 文件');setApiConnected(true);alignSummaryCard()}catch(e){if(seq!==summaryRequest)return;resultBox.className='error';resultBox.textContent=e.message||'总结失败';if(e.apiFailed)setApiConnected(false);alignSummaryCard()}}
+document.querySelector('#summary-api-edit').onclick=()=>setApiConnected(false);
+document.querySelector('#summary-api-form').onsubmit=async e=>{e.preventDefault();const note=document.querySelector('#summary-api-note');note.textContent='正在保存并测试 API…';try{const response=await fetch('/summary/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:document.querySelector('#summary-api-url').value.trim(),api_key:document.querySelector('#summary-api-key').value,model:document.querySelector('#summary-api-model').value.trim()})});const savedConfig=await response.json();if(savedConfig.file_url!==undefined||savedConfig.has_file_key!==undefined)applySummaryConfig(savedConfig);if(!response.ok||savedConfig.api_ok===false){setApiConnected(false);note.textContent=savedConfig.error||'API 无法使用';return}if(document.querySelector('#summary-result').textContent==='还没有配置 API')document.querySelector('#summary-result').textContent='';setApiConnected(true);alignSummaryCard()}catch(err){setApiConnected(false);note.textContent=err.message}};
 window.addEventListener('resize',alignSummaryCard);window.addEventListener('scroll',alignSummaryCard,true);if(window.ResizeObserver){const summaryResize=new ResizeObserver(()=>alignSummaryCard());summaryResize.observe(document.querySelector('#tool'))}
 document.querySelector('#summary-collapse').onclick=()=>closeSummaryPane();
 function renderJobs(jobs){visibleJobs=jobs;jobs=jobs.filter(j=>!deletedTaskIds.has(j.id));jobs.sort((a,b)=>Number(a.state==='completed')-Number(b.state==='completed')||(a.task_number&&b.task_number?b.task_number-a.task_number:(b.created_at??historicalTaskTimes[b.id]??b.added_at??Infinity)-(a.created_at??historicalTaskTimes[a.id]??a.added_at??Infinity)));let host=document.querySelector('#jobs');host.replaceChildren();for(let j of jobs){let card=document.createElement('article');card.dataset.taskId=j.id;let h=document.createElement('h2');h.textContent=taskHeading(j);card.append(h);let p=document.createElement('p');let statusText=(j.document&&!j.has_document)?'Word 文件已不在原保存位置，重新提交链接可生成':(stages[j.state]||'状态暂未识别：'+String(j.state));if(j.state==='interrupted')statusText='任务已中断，进度已保留';if(j.qianwen_task_failed&&j.state==='failed')statusText='千问任务失败，进度已保留';if(canQuickSummary(j)){p.className='status-line';let statusLabel=document.createElement('span');statusLabel.textContent=statusText;p.append(statusLabel);let summarize=document.createElement('button');summarize.type='button';summarize.className='quick-summary';summarize.textContent='快速总结';summarize.onclick=()=>startSummary(j);p.append(summarize)}else p.textContent=statusText;card.append(p);if(j.source_kind==='local'){let source=document.createElement('p');source.textContent=j.source_label;card.append(source)}else card.append(link('原网页',j.url));let deletion=deletionResults.get(j.id)||j.deletion_result;if(deletion){let status=document.createElement('p');status.className='delete-result';status.setAttribute('role','alert');status.style.color=deletion.status==='failed'?'#a52222':'#8b4520';renderDeletionResult(status,deletion);card.append(status)}if(j.error){let err=document.createElement('p');err.textContent=j.error;card.append(err)}if(j.cloud_cleanup_state){let cloud=document.createElement('p');cloud.textContent=j.cloud_cleanup_state==='pending'?'Word 已保存，正在删除对应的千问记录…':j.cloud_cleanup_state==='completed'?'对应的千问记录已清理。':'Word 已保存；千问记录尚未清理：'+(j.cloud_cleanup_error||'请稍后在千问中检查');card.append(cloud)}if(j.cleanup_error){let note=document.createElement('p');note.textContent='Word 已生成，但部分临时文件未清理：'+j.cleanup_error;card.append(note)}if(j.has_document){let actions=document.createElement('p');actions.className='actions';actions.append(link('查看 Word 文稿','/preview/'+j.id,'action'));let reveal=document.createElement('button');reveal.type='button';reveal.className='secondary';reveal.textContent='打开文档所在位置';let revealStatus=document.createElement('small');revealStatus.setAttribute('role','status');reveal.onclick=async()=>{reveal.disabled=true;revealStatus.textContent='正在打开文件夹…';try{await post('/reveal/'+j.id,{});revealStatus.textContent='已打开 Finder 文件夹。';msg.textContent='已打开文档所在的 Finder 文件夹。'}catch(e){revealStatus.textContent='打开失败：'+e.message;msg.textContent='打开失败：'+e.message}finally{reveal.disabled=false}};actions.append(reveal);actions.append(revealStatus);card.append(actions);let note=document.createElement('small');note.textContent=j.temporary_files_removed?(j.media_trashed?'原音视频已移入废纸篓，临时音轨已清理。':'原音视频与临时音轨已清理。'):'Word 内容未经人工校对。';card.append(note)}let controls=document.createElement('p');controls.className='actions';if(j.state==='youtube_verifying'){let resume=document.createElement('button');resume.className='retry-task';resume.textContent='已关闭验证弹窗，重新开始任务';resume.onclick=async()=>{resume.disabled=true;try{let result=await post('/youtube/confirm/'+j.id,{});msg.textContent=result.message;await refresh()}catch(e){msg.textContent=e.message;resume.disabled=false}};controls.append(resume)}if(j.state==='failed'||j.state==='login_required'||j.state==='interrupted'){let retry=document.createElement('button');retry.textContent='重新开始任务';retry.className='retry-task';retry.onclick=async()=>{try{await post('/jobs',{url:j.url,engine:'qianwen',action:'restart'});await refresh()}catch(e){msg.textContent=e.message}};controls.append(retry)}let remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.style.color='#a52222';remove.textContent='删除任务记录';if(deletion?.status==='pending'){remove.disabled=true;remove.textContent='正在同步删除…'}remove.onclick=async()=>{if(!confirm('删除“'+(j.title||j.id)+'”？将停止该任务，把本机任务文件和相关文稿移入废纸篓。同时删除对应的千问云端记录，云端删除后无法恢复。'))return;deletionResults.set(j.id,{status:'pending',message:'正在删除并同步到千问，请稍候…'});msg.className='';msg.textContent='正在删除并同步到千问，请稍候…';remove.disabled=true;remove.textContent='正在同步删除…';try{let health=await(await fetch('/health')).json();if(!health.cloud_delete)throw Error('请先双击加载本次更新.command启用千问同步删除');await requireControls();let r=await post('/delete/'+j.id,{});if(r.deletion_result?.status==='pending'){deletionResults.set(j.id,r.deletion_result);msg.className='';renderDeletionResult(msg,r.deletion_result);await refresh();return}deletedTaskIds.add(j.id);++refreshSequence;document.querySelectorAll('article[data-task-id="'+j.id+'"]').forEach(node=>node.remove());deletionResults.delete(j.id);showDeletionResult(r.deletion_result||{status:'success',message:r.message},true);await refresh()}catch(e){let message=e.deletionResult?.message||('删除失败\n工具任务列表记录：未删除成功\n本机文稿及任务文件：未确认删除成功\n对应的千问记录：未确认删除成功\n原因：'+e.message);let report=e.deletionResult||{status:'failed',message};deletionResults.set(j.id,report);showDeletionResult(report,false);let status=card.querySelector('.delete-result');if(!status){status=document.createElement('p');status.className='delete-result';status.setAttribute('role','alert');card.append(status)}status.style.color='#a52222';renderDeletionResult(status,report);remove.disabled=false;remove.textContent='删除任务记录'}};if(j.has_document){card.querySelector('.actions').append(remove)}else{controls.append(remove)}if(controls.children.length)card.append(controls);host.append(card)}alignSummaryCard()}
@@ -2909,6 +2921,10 @@ ROOT = Path(__file__).resolve().parent
 class SummaryError(ValueError):
     """Shown to the user. Never include the API key or response secrets."""
 
+    def __init__(self, message, api_failed=True):
+        super().__init__(message)
+        self.api_failed = api_failed
+
 
 class SummaryNotConfigured(SummaryError):
     def __init__(self):
@@ -3139,25 +3155,28 @@ def _certificate_failure(error):
     return 'CERTIFICATE_VERIFY_FAILED' in str(reason)
 
 
-def request_summary(config, prompt, document_text, document_name):
-    """唯一的网络调用。换 API 时改这个函数即可。"""
+def _validate_service_url(url):
     from urllib.parse import urlparse
-    parsed = urlparse(config['url'])
+    parsed = urlparse(url)
     if parsed.scheme not in ('http', 'https') or not parsed.netloc:
-        raise SummaryError('总结 API 地址需要是完整的 HTTP 或 HTTPS 链接')
-    payload = {'messages': [
-        {'role': 'system', 'content': prompt},
-        {'role': 'user', 'content': f'文件名：{document_name}\n\n{document_text}'},
-    ]}
+        raise SummaryError('总结 API 地址需要是完整的 HTTP 或 HTTPS 链接', api_failed=True)
+
+
+def _post_chat(config, messages, max_tokens=None):
+    """Send one chat request. The API key is only placed in the Authorization header."""
+    _validate_service_url(config['url'])
+    payload = {'messages': messages}
     if config.get('model'):
         payload['model'] = config['model']
+    if max_tokens:
+        payload['max_tokens'] = max_tokens
     headers = {'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': 'web-video-to-word-summary'}
     if config.get('api_key'):
         headers['Authorization'] = 'Bearer ' + config['api_key']
     body = json.dumps(payload, ensure_ascii=False).encode()
     request = urllib.request.Request(config['url'], data=body, headers=headers, method='POST')
     try:
-        with urllib.request.urlopen(request, timeout=180, context=https_context()) as response:
+        with urllib.request.urlopen(request, timeout=30 if max_tokens else 180, context=https_context()) as response:
             raw = response.read().decode('utf-8')
     except urllib.error.HTTPError as error:
         raise SummaryError(f'总结服务返回错误（HTTP {error.code}）。请检查 API 地址、密钥和返回格式。') from None
@@ -3170,13 +3189,32 @@ def request_summary(config, prompt, document_text, document_name):
     return parse_summary(raw)
 
 
+def request_summary(config, prompt, document_text, document_name):
+    """唯一的文稿总结调用。换 API 时改 _post_chat 即可。"""
+    return _post_chat(config, [
+        {'role': 'system', 'content': prompt},
+        {'role': 'user', 'content': f'文件名：{document_name}\n\n{document_text}'},
+    ])
+
+
+def probe_summary_api(environ=None, path=None):
+    """One short request to see whether the saved API answers. Not a document summary."""
+    config = load_config(environ=environ, path=path)
+    if not config['url']:
+        raise SummaryNotConfigured()
+    text = _post_chat(config, [{'role': 'user', 'content': '请只回复：好'}], max_tokens=1)
+    if not str(text).strip():
+        raise SummaryError('总结服务没有返回内容')
+    return {'ok': True}
+
+
 def summarize_document(path, environ=None, config_file=None):
     config = load_config(environ=environ, path=config_file)
     if not config['url']:
         raise SummaryNotConfigured()
     text = document_plaintext(path)
     if not text.strip():
-        raise SummaryError('Word 文稿是空的，无法总结')
+        raise SummaryError('Word 文稿是空的，无法总结', api_failed=False)
     return request_summary(config, load_prompt(), text, Path(path).name)
 
 
@@ -4778,13 +4816,24 @@ class SummaryConfigFormTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / 'summary-api.local.json'
                 env = {**CLEAN_ENV, 'SUMMARY_API_CONFIG': str(path)}
-                with patch.object(app, 'PORT', port), patch.dict(os.environ, env, clear=False):
+                from io import BytesIO
+
+                class Response(BytesIO):
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *args):
+                        self.close()
+
+                payload = json.dumps({'choices': [{'message': {'content': '好'}}]}).encode()
+                with patch.object(app, 'PORT', port), patch.dict(os.environ, env, clear=False), patch('urllib.request.urlopen', return_value=Response(payload)):
                     conn = http.client.HTTPConnection('127.0.0.1', port)
                     conn.request('POST', '/summary/config', body=json.dumps({'url': 'https://saved.example/v1', 'api_key': secret, 'model': 'demo'}).encode(), headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
                     response = conn.getresponse()
                     posted = response.read().decode()
                     conn.close()
                     self.assertEqual(response.status, 200)
+                    self.assertTrue(json.loads(posted)['api_ok'])
                     self.assertNotIn(secret, posted)
                     conn = http.client.HTTPConnection('127.0.0.1', port)
                     conn.request('GET', '/summary/config')
@@ -4793,6 +4842,67 @@ class SummaryConfigFormTests(unittest.TestCase):
                     self.assertNotIn(secret, fetched)
                     self.assertTrue(json.loads(fetched)['has_file_key'])
                     self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['api_key'], secret)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+
+class ApiProbeTests(unittest.TestCase):
+    def test_probe_is_a_one_token_request_without_the_document_or_key(self):
+        from io import BytesIO
+        secret = 'probe-secret-do-not-log'
+        seen = {}
+
+        class Response(BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+        def capture(request, timeout=None, context=None):
+            seen['body'] = json.loads(request.data.decode())
+            seen['timeout'] = timeout
+            seen['auth'] = request.get_header('Authorization')
+            return Response(json.dumps({'choices': [{'message': {'content': '好'}}]}).encode())
+
+        missing = Path(tempfile.mkdtemp()) / 'missing.json'
+        env = {**CLEAN_ENV, 'SUMMARY_API_URL': 'https://api.example/v1', 'SUMMARY_API_KEY': secret, 'SUMMARY_API_MODEL': 'demo-model', 'SUMMARY_API_CONFIG': str(missing)}
+        with patch.dict(os.environ, env, clear=False), patch('urllib.request.urlopen', side_effect=capture):
+            self.assertEqual(summary_api.probe_summary_api(), {'ok': True})
+        self.assertEqual(seen['body']['messages'], [{'role': 'user', 'content': '请只回复：好'}])
+        self.assertEqual(seen['body']['max_tokens'], 1)
+        self.assertEqual(seen['body']['model'], 'demo-model')
+        self.assertEqual(seen['timeout'], 30)
+        self.assertNotIn(secret, json.dumps(seen['body']))
+        self.assertEqual(seen['auth'], 'Bearer ' + secret)
+
+    def test_failed_probe_keeps_the_saved_file_and_hides_the_key(self):
+        import http.client
+        secret = 'failed-probe-secret'
+        server = ThreadingHTTPServer(('127.0.0.1', 0), app.Handler)
+        port = server.server_port
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / 'summary-api.local.json'
+                env = {**CLEAN_ENV, 'SUMMARY_API_CONFIG': str(path)}
+                with patch.object(app, 'PORT', port), patch.dict(os.environ, env, clear=False), patch('urllib.request.urlopen', side_effect=urllib.error.URLError(ConnectionRefusedError())):
+                    conn = http.client.HTTPConnection('127.0.0.1', port)
+                    conn.request('POST', '/summary/config', body=json.dumps({'url': 'https://saved.example/v1', 'api_key': secret, 'model': 'demo'}).encode(), headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
+                    response = conn.getresponse()
+                    posted = response.read().decode()
+                    conn.close()
+                self.assertEqual(response.status, 400)
+                body = json.loads(posted)
+                self.assertFalse(body['api_ok'])
+                self.assertTrue(body['api_failed'])
+                self.assertIn('无法连接', body['error'])
+                self.assertTrue(body['has_file_key'])
+                self.assertNotIn(secret, posted)
+                self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['api_key'], secret)
         finally:
             server.shutdown()
             server.server_close()
@@ -5315,13 +5425,13 @@ exit $result
 ```text
 {
   ".gitignore": "7f32c715a9c1995a9563b98a37a35eee83cebaea5e26a57c28885d09973e1afe",
-  "app.py": "66a78accf9e8dba099e2f9255af2c547464edf47da3ee2d60ff060c03296b121",
+  "app.py": "cf8e49808746cbbe7f56e6b415bd80c9de468af39811c0d616a149a1141c85ff",
   "bilibili_download.py": "286ed2197bb0763f3f060aea40075d0cb4a46c1252ef19a0343358e00dd40f5d",
   "browser_service.py": "4bb4e16ac5b1f0ba53a46e3df01a55b5072f4d1dcbd3c48e745aaf55d8e5136a",
   "check_recovery.py": "7fb929eabc113b13551764fe57caa4f72e7f37f6cded04a75c590fe54e1a3d2d",
   "cloud_migration.py": "cc5c02b953f404a280f0230e836ff9a5fe04f3e7002361ef9b8b8cdc244c07a0",
   "deletion_queue.py": "f9fef20b033ab62baa5fd40b4e1ce383d4bed3c8dde54f80a468417c03dc3cad",
-  "index.html": "69e77011ef635682a7cf3285af761a3b55134c2807c0eae54536c4132de84a8f",
+  "index.html": "189694aa0744d369e8705dd9a10fed75490bc7037dc3af73d20d76e2aa8c6220",
   "install-windows.cmd": "181344afef4643cc95c8098d5839cdf8df98963e8d05a13991deb41c8a38c2ed",
   "install-windows.ps1": "727a49a50e928b435c2863aff20dd8b20be4b0c5662d971c71ac8a4554dbaedd",
   "install.py": "33f6b66fd112a1218aa3e8c79af91cc0f731acdf7a0bd457422e8dab99c38651",
@@ -5337,7 +5447,7 @@ exit $result
   "smoke_qianwen_runner.py": "10c6047ad2b7ae20cac3945b41f8afdc047975fd2da3ef0dc576f3753a512409",
   "start-windows.cmd": "c7337ce90691fcda24e0bf19b584ff342288322681552433921f92ef399ed9b8",
   "summary-api.example.json": "af2808db56f74a38422fee21c6bfafa76eb8edae85e9d9b6fb7826060d5665ac",
-  "summary_api.py": "5426a4eab4387df4d6b82990b801d7bda15ea4272dd21a57ef466ae5258d08ab",
+  "summary_api.py": "98769f4819075be63f64cb0b6ccf7a2752067ded2ddbe626835f81c81f580cf5",
   "summary_prompt.txt": "88852c4c516c593ab254a7330260143375eaf8210eb65cf317743619f9c586b0",
   "task_controls.py": "e452af89723c6a0506012cb48a931bb7286132925ed33d56db0069ef6e29fba4",
   "task_numbering.py": "fb2249ca9dc6d7c8fb7ac28cf9e23e15d6796f544e8dc2faed6d67ca8dcbb34e",
@@ -5351,7 +5461,7 @@ exit $result
   "test_reader.py": "6fa5bec1d12e33b21e2df64e4d6588df0a9c90b88e45f6275a4e3d58eeee0036",
   "test_runtime_compat.py": "e7e4d7ddc223a5586ab803f7969a4a6eb69861f64d1257b48f02ade15a939188",
   "test_runtime_status.py": "4b255845c0a0fdb89f76f0fbd04d43d0162c35428ebef9ff3724470abbe6baca",
-  "test_summary.py": "16d04383635473fcc87650269b9fef4e421dd42567f400b6886e90f162a241d1",
+  "test_summary.py": "93bc298b90237f783721998334b9c289c3e3bda2f050649ea09903febaed5c31",
   "test_task_controls.py": "4c7ef80bd87e091c6140d660cacd406f932048ba89809b4a9236e1b327d3b9b5",
   "test_task_numbering.py": "0c1223029045edc6ff1210b2376505722b4e30f62ba4ab33c7d340042925afc8",
   "test_youtube_verification.py": "80a4e86f691f5d8996ee4db7c21663f59becec74bda71a5045ba45385c2bb5dc",

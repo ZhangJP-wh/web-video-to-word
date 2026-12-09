@@ -29,6 +29,10 @@ ROOT = Path(__file__).resolve().parent
 class SummaryError(ValueError):
     """Shown to the user. Never include the API key or response secrets."""
 
+    def __init__(self, message, api_failed=True):
+        super().__init__(message)
+        self.api_failed = api_failed
+
 
 class SummaryNotConfigured(SummaryError):
     def __init__(self):
@@ -259,25 +263,28 @@ def _certificate_failure(error):
     return 'CERTIFICATE_VERIFY_FAILED' in str(reason)
 
 
-def request_summary(config, prompt, document_text, document_name):
-    """唯一的网络调用。换 API 时改这个函数即可。"""
+def _validate_service_url(url):
     from urllib.parse import urlparse
-    parsed = urlparse(config['url'])
+    parsed = urlparse(url)
     if parsed.scheme not in ('http', 'https') or not parsed.netloc:
-        raise SummaryError('总结 API 地址需要是完整的 HTTP 或 HTTPS 链接')
-    payload = {'messages': [
-        {'role': 'system', 'content': prompt},
-        {'role': 'user', 'content': f'文件名：{document_name}\n\n{document_text}'},
-    ]}
+        raise SummaryError('总结 API 地址需要是完整的 HTTP 或 HTTPS 链接', api_failed=True)
+
+
+def _post_chat(config, messages, max_tokens=None):
+    """Send one chat request. The API key is only placed in the Authorization header."""
+    _validate_service_url(config['url'])
+    payload = {'messages': messages}
     if config.get('model'):
         payload['model'] = config['model']
+    if max_tokens:
+        payload['max_tokens'] = max_tokens
     headers = {'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': 'web-video-to-word-summary'}
     if config.get('api_key'):
         headers['Authorization'] = 'Bearer ' + config['api_key']
     body = json.dumps(payload, ensure_ascii=False).encode()
     request = urllib.request.Request(config['url'], data=body, headers=headers, method='POST')
     try:
-        with urllib.request.urlopen(request, timeout=180, context=https_context()) as response:
+        with urllib.request.urlopen(request, timeout=30 if max_tokens else 180, context=https_context()) as response:
             raw = response.read().decode('utf-8')
     except urllib.error.HTTPError as error:
         raise SummaryError(f'总结服务返回错误（HTTP {error.code}）。请检查 API 地址、密钥和返回格式。') from None
@@ -290,13 +297,32 @@ def request_summary(config, prompt, document_text, document_name):
     return parse_summary(raw)
 
 
+def request_summary(config, prompt, document_text, document_name):
+    """唯一的文稿总结调用。换 API 时改 _post_chat 即可。"""
+    return _post_chat(config, [
+        {'role': 'system', 'content': prompt},
+        {'role': 'user', 'content': f'文件名：{document_name}\n\n{document_text}'},
+    ])
+
+
+def probe_summary_api(environ=None, path=None):
+    """One short request to see whether the saved API answers. Not a document summary."""
+    config = load_config(environ=environ, path=path)
+    if not config['url']:
+        raise SummaryNotConfigured()
+    text = _post_chat(config, [{'role': 'user', 'content': '请只回复：好'}], max_tokens=1)
+    if not str(text).strip():
+        raise SummaryError('总结服务没有返回内容')
+    return {'ok': True}
+
+
 def summarize_document(path, environ=None, config_file=None):
     config = load_config(environ=environ, path=config_file)
     if not config['url']:
         raise SummaryNotConfigured()
     text = document_plaintext(path)
     if not text.strip():
-        raise SummaryError('Word 文稿是空的，无法总结')
+        raise SummaryError('Word 文稿是空的，无法总结', api_failed=False)
     return request_summary(config, load_prompt(), text, Path(path).name)
 
 
