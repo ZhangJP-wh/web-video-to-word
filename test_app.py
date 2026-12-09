@@ -149,20 +149,24 @@ class LocalUploadTests(unittest.TestCase):
             self.assertFalse(list((Path(tmp)/'jobs').glob('*/job.json')))
 
     def test_http_upload_streams_file_and_preserves_chinese_name(self):
-        import http.client, threading
+        import hashlib, http.client, threading
         from urllib.parse import quote
         from http.server import ThreadingHTTPServer
         server=ThreadingHTTPServer(('127.0.0.1',0),app.Handler)
         port=server.server_port
-        with tempfile.TemporaryDirectory() as tmp,patch.object(app,'WORK',Path(tmp)),patch.object(app,'PORT',port),patch.object(app,'enqueue',return_value='123456abcdef') as enqueue:
+        def same_ident(url, engine='qianwen', recovery=False):
+            return hashlib.sha256(url.encode()).hexdigest()[:12]
+        with tempfile.TemporaryDirectory() as tmp,patch.object(app,'WORK',Path(tmp)),patch.object(app,'PORT',port),patch.object(app,'enqueue',side_effect=same_ident) as enqueue:
             thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
             try:
                 conn=http.client.HTTPConnection('127.0.0.1',port)
                 conn.request('POST','/upload',body=b'example-audio',headers={'Origin':f'http://127.0.0.1:{port}','X-File-Name':quote('采访.mp3'),'Content-Type':'application/octet-stream'})
                 response=conn.getresponse();result=json.loads(response.read());conn.close()
-                self.assertEqual(response.status,200);self.assertEqual(result['id'],'123456abcdef')
+                ident=same_ident(enqueue.call_args.args[0])
+                self.assertEqual(response.status,200);self.assertEqual(result['id'],ident)
+                self.assertGreater(result['job']['task_number'],0)
                 enqueue.assert_called_once()
-                meta=json.loads(next((Path(tmp)/'jobs').glob('*/job.json')).read_text(encoding="utf-8"))
+                meta=json.loads((Path(tmp)/'jobs'/ident/'job.json').read_text(encoding="utf-8"))
                 self.assertEqual(meta['source_label'],'本地上传文件：采访.mp3')
                 self.assertEqual(Path(meta['media']).read_bytes(),b'example-audio')
             finally:server.shutdown();server.server_close();thread.join()
