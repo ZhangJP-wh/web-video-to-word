@@ -13,6 +13,9 @@ const statusRule = source.slice(source.indexOf('.status-line{'), source.indexOf(
 assert(!statusRule.includes('space-between'));
 assert(source.includes("action:'expand'"));
 assert(source.includes("action:'restore'"));
+assert(source.includes('function alignSummaryCard()'));
+assert(source.includes('overflow:auto'));
+assert(source.includes('id="summary-card"'));
 const start = source.indexOf('function canQuickSummary');
 const end = source.indexOf('function toolWindowBridge');
 assert(start > 0 && end > start);
