@@ -1,0 +1,26 @@
+// Checks the quick-summary button gate and summary pane copy. No browser and no real tasks.
+const fs = require('fs'), vm = require('vm'), assert = require('assert'), path = require('path');
+const source = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+assert(source.includes("summarize.textContent='快速总结'"));
+assert(source.includes('正在总结…'));
+assert(source.includes('id="summary-pane"'));
+assert(source.includes('id="summary-collapse"'));
+assert(source.includes('收起'));
+assert(source.includes('#1593D4'));
+assert(source.includes("action:'expand'"));
+assert(source.includes("action:'restore'"));
+const start = source.indexOf('function canQuickSummary');
+const end = source.indexOf('function toolWindowBridge');
+assert(start > 0 && end > start);
+const context = {};
+vm.createContext(context);
+vm.runInContext(source.slice(start, end), context);
+assert.equal(context.canQuickSummary({has_document: true, state: 'completed'}), true);
+assert.equal(context.canQuickSummary({has_document: true, state: 'cleaning'}), true);
+assert.equal(context.canQuickSummary({has_document: false, state: 'completed'}), false);
+assert.equal(context.canQuickSummary({state: 'transcribing'}), false);
+assert.equal(context.canQuickSummary(null), false);
+const buttonAt = source.indexOf("summarize.textContent='快速总结'");
+const gateAt = source.lastIndexOf('if(canQuickSummary(j))', buttonAt);
+assert(gateAt > 0 && gateAt < buttonAt);
+console.log('PASS: quick summary button only for a saved Word; pane, collapse, and sky-blue style are present');

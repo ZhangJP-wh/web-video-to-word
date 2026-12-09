@@ -1,0 +1,6 @@
+{
+  "url": "",
+  "api_key": "",
+  "model": "",
+  "说明": "复制本文件为 summary-api.local.json 再填写。url 填总结服务的完整地址（默认按对话补全接口 POST，返回 choices[0].message.content 的 Markdown）。api_key 填密钥，没有密钥就留空。model 可选。也可以改用环境变量 SUMMARY_API_URL、SUMMARY_API_KEY、SUMMARY_API_MODEL，环境变量优先于这个文件。不要把填好的 summary-api.local.json 提交到 Git。"
+}

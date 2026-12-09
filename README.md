@@ -93,7 +93,22 @@ bash install.sh --start-only --open  # 启动已安装工具并验证；不重�
 
 > 本文稿内容为语音模型识别结果，需要注意：可能有错别字和识别不准确之处。
 
-所有文稿直接保存在 `~/Downloads/网页音视频转文字稿（由千问提供语音识别支持）/`，不建立任务二级文件夹。完成文档结构和内容完整性检查后，原下载媒体移入废纸篓，临时音轨清理。程序检查不代表人工确认识别准确率。本工具不生成总结。
+所有文稿直接保存在 `~/Downloads/网页音视频转文字稿（由千问提供语音识别支持）/`，不建立任务二级文件夹。完成文档结构和内容完整性检查后，原下载媒体移入废纸篓，临时音轨清理。程序检查不代表人工确认识别准确率。Word 已生成的任务可以另做“快速总结”，见下文；没有配置总结 API 时不会生成总结。
+
+## 快速总结
+
+Word 已经生成的任务，在“Word 已生成，可以查看”这一行右侧有天蓝色“快速总结”按钮。文稿还在生成时没有这个按钮。点击后，同一个窗口向右变宽，右侧显示总结，不是新开窗口。生成过程中显示“正在总结…”，完成后按 Markdown 排版显示标题、序号和列表。点“收起”可回到原来的宽度。
+
+总结写成与该 Word 完全同名的 `.md`，保存在同一个“下载/网页音视频转文字稿（由千问提供语音识别支持）”文件夹。
+
+总结 API 还没有内置地址。没有配置时，点击按钮会提示“还没有配置 API”，不会崩溃。接入时任选一种方式，不要把密钥写进代码或提交到 Git：
+
+1. 复制 `summary-api.example.json` 为 `summary-api.local.json`，填写 `url`（完整的 HTTP 或 HTTPS 地址）、`api_key`（没有就留空）和可选的 `model`。
+2. 或设置环境变量 `SUMMARY_API_URL`、`SUMMARY_API_KEY`、`SUMMARY_API_MODEL`。环境变量优先于本地文件。
+
+默认请求是常见的对话补全格式：POST 到该地址，密钥放在 `Authorization: Bearer`，正文是 `messages`。系统提示词在 `summary_prompt.txt`，要求在尽量不遗漏要点的前提下，用提纲或带序号的段落总结，并且只返回 Markdown。返回内容取 `choices[0].message.content`。如果服务的请求或返回形状不同，只改 `summary_api.py` 里的 `request_summary` 和 `parse_summary`。
+
+Mac 独立窗口需要重新运行 `mac-app/build.command` 后，才会由原生代码把窗口向右变宽。普通浏览器标签页通常不允许网页改窗口大小，这时总结区仍出现在右侧，页面可以横向滚动，窗口宽度保持不变。
 
 ## 登录与删除
 
@@ -139,7 +154,7 @@ bash install.sh --start-only --open  # 启动已安装工具并验证；不重�
 
 Windows 的 PowerShell 完整入口、Chromium 下载/启动、全部测试、pip check、服务健康检查和重复启动已经通过 [GitHub 自动化验收](https://github.com/ZhangJP-wh/web-video-to-word/actions/runs/37684113530)。runner 预置了 Python/Node，因此 WinGet 缺环境安装、本人登录千问和实体新电脑安装不属于这次自动化验收。
 
-安装入口运行 `test_reader test_app test_qianwen test_task_controls test_install test_runtime_compat` 全部测试及 pip check。安装器回归覆盖错误架构/Node版本、损坏环境保留与修复、符号链接保护、依赖失败中止、错误服务身份拒绝和正确服务复用。千问单元测试使用模拟结果，不调用用户账号。
+安装入口运行 `test_reader test_app test_qianwen test_task_controls test_install test_runtime_compat test_summary` 全部测试及 pip check。安装器回归覆盖错误架构/Node版本、损坏环境保留与修复、符号链接保护、依赖失败中止、错误服务身份拒绝和正确服务复用。千问单元测试使用模拟结果，不调用用户账号。
 
 需要验证云端完整流程时，由用户提供获授权的短音频，本人登录后检查千问原文、Word、来源链接、提示、发言人、时间戳及媒体清理。此项涉及用户内容，不属于安装器自动测试。不得把任务记录、个人文稿、音视频、work、.venv、Cookie 或缓存提交仓库。
 
@@ -147,7 +162,7 @@ Windows 的 PowerShell 完整入口、Chromium 下载/启动、全部测试、pi
 
 ## 主要文件
 
-`app.py` 网页服务；`reader.py` 下载与 Word；`qianwen_browser.py` 千问后台浏览器；`task_controls.py` 删除任务；`install.sh` 统一环境入口；`install.py` 安装和健康验收；`requirements.txt` 依赖；`INSTALL_GUIDE.md` 含完整源码的安装指南。
+`app.py` 网页服务；`reader.py` 下载与 Word；`qianwen_browser.py` 千问后台浏览器；`summary_api.py` 快速总结接口；`task_controls.py` 删除任务；`install.sh` 统一环境入口；`install.py` 安装和健康验收；`requirements.txt` 依赖；`INSTALL_GUIDE.md` 含完整源码的安装指南。
 
 自包含安装指南由 `tools/build_guides.py` 从公开源码重建，Markdown 和 Word 同步维护。
 

@@ -95,6 +95,26 @@ def reveal_document(ident):
         raise ValueError('Mac 未能打开 Finder。请从 Finder 双击启动文件，在正常环境中重启网页服务后再试。')
 
 
+def summarize_job(ident):
+    """Send one finished Word document to the replaceable summary API and save sibling Markdown."""
+    from summary_api import markdown_to_html, summarize_document
+    path = document_path(ident)
+    markdown = summarize_document(path)
+    target = path.with_suffix('.md')
+    saved = True
+    save_error = ''
+    try:
+        text = markdown if markdown.endswith('\n') else markdown + '\n'
+        partial = target.with_name(target.name + '.partial')
+        partial.write_text(text, encoding='utf-8')
+        partial.replace(target)
+    except OSError:
+        saved = False
+        save_error = '总结已生成，但未能写入 Markdown 文件。'
+    return {'ok': True, 'markdown': markdown, 'html': markdown_to_html(markdown),
+            'filename': target.name, 'saved': saved, 'save_error': save_error}
+
+
 
 def fetch_title(ident, url):
     """Resolve metadata independently of the sequential transcription queue."""
@@ -567,6 +587,9 @@ class Handler(BaseHTTPRequestHandler):
             if match:
                 reveal_document(match.group(1))
                 return self.reply(200, {'ok': True})
+            summary = re.fullmatch(r'/summary/([0-9a-f]{12})', self.path)
+            if summary:
+                return self.reply(200, summarize_job(summary.group(1)))
             self.reply(404, {'error': '未找到'})
         except DuplicateTask as error:
             self.close_connection=True

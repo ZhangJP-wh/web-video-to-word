@@ -1,0 +1,205 @@
+"""Quick summary API, saving, and the not-configured message. No real network or secrets."""
+import json
+import os
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+from docx import Document
+import app
+import summary_api
+
+
+CLEAN_ENV = {'SUMMARY_API_URL': '', 'SUMMARY_API_KEY': '', 'SUMMARY_API_MODEL': '', 'SUMMARY_API_CONFIG': ''}
+
+
+def write_docx(path, paragraphs):
+    document = Document()
+    for text in paragraphs:
+        document.add_paragraph(text)
+    document.save(path)
+
+
+class PromptAndConfigTests(unittest.TestCase):
+    def test_prompt_requires_complete_outline_markdown(self):
+        text = summary_api.load_prompt()
+        self.assertIn('信息完整', text)
+        self.assertIn('不遗漏', text)
+        self.assertIn('提纲', text)
+        self.assertIn('Markdown', text)
+
+    def test_example_config_has_no_secret_and_is_not_active(self):
+        example = json.loads((summary_api.ROOT / 'summary-api.example.json').read_text(encoding='utf-8'))
+        self.assertEqual(example['url'], '')
+        self.assertEqual(example['api_key'], '')
+        source = (summary_api.ROOT / 'summary_api.py').read_text(encoding='utf-8')
+        self.assertNotIn('sk-', source)
+        self.assertNotRegex(source, r'api_key\s*=\s*[\'\"][^\'\"]+[\'\"]')
+        gitignore = (summary_api.ROOT / '.gitignore').read_text(encoding='utf-8')
+        self.assertIn('summary-api.local.json', gitignore)
+
+    def test_missing_config_raises_clear_message(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / 'missing.json'
+            with patch.dict(os.environ, {**CLEAN_ENV, 'SUMMARY_API_CONFIG': str(missing)}, clear=False):
+                with self.assertRaises(summary_api.SummaryNotConfigured) as caught:
+                    summary_api.summarize_document(Path(tmp) / 'unused.docx')
+        self.assertEqual(str(caught.exception), '还没有配置 API')
+
+    def test_environment_overrides_local_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'summary-api.local.json'
+            path.write_text(json.dumps({'url': 'https://file.example/v1', 'api_key': 'file-key', 'model': 'file-model'}), encoding='utf-8')
+            with patch.dict(os.environ, {'SUMMARY_API_URL': 'https://env.example/v1', 'SUMMARY_API_KEY': '', 'SUMMARY_API_MODEL': ''}, clear=False):
+                config = summary_api.load_config(path=path)
+            self.assertEqual(config['url'], 'https://env.example/v1')
+            self.assertEqual(config['api_key'], 'file-key')
+            self.assertEqual(config['model'], 'file-model')
+
+
+class SummaryRequestTests(unittest.TestCase):
+    def test_posts_prompt_and_document_and_hides_key_on_failure(self):
+        secret = 'secret-key-do-not-leak'
+        seen = {}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get('Content-Length', '0'))
+                seen['auth'] = self.headers.get('Authorization')
+                seen['body'] = json.loads(self.rfile.read(length).decode())
+                if self.path == '/fail':
+                    payload = secret.encode()
+                    self.send_response(500)
+                else:
+                    payload = json.dumps({'choices': [{'message': {'content': '```markdown\n## 提纲\n\n1. 保留要点\n```'}}]}).encode()
+                    self.send_response(200)
+                self.send_header('Content-Length', str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, format, *args):
+                return
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                doc = Path(tmp) / '12 - 示例文稿.docx'
+                write_docx(doc, ['https://example.com/video', '示例标题', '发言里提到数字 42 和结论。'])
+                url = f'http://127.0.0.1:{server.server_port}/ok'
+                config = {'url': url, 'api_key': secret, 'model': 'demo-model'}
+                markdown = summary_api.request_summary(config, summary_api.load_prompt(), summary_api.document_plaintext(doc), doc.name)
+                self.assertEqual(markdown, '## 提纲\n\n1. 保留要点')
+                self.assertEqual(seen['auth'], 'Bearer ' + secret)
+                self.assertIn('信息完整', seen['body']['messages'][0]['content'])
+                self.assertIn('Markdown', seen['body']['messages'][0]['content'])
+                self.assertIn('发言里提到数字 42', seen['body']['messages'][1]['content'])
+                self.assertEqual(seen['body']['model'], 'demo-model')
+                self.assertNotIn(secret, json.dumps(seen['body']))
+                config['url'] = f'http://127.0.0.1:{server.server_port}/fail'
+                with self.assertRaises(summary_api.SummaryError) as caught:
+                    summary_api.request_summary(config, '提示词', '正文', doc.name)
+                self.assertNotIn(secret, str(caught.exception))
+                self.assertIn('HTTP 500', str(caught.exception))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+
+class MarkdownRenderTests(unittest.TestCase):
+    def test_renders_headings_and_lists_without_raw_html(self):
+        html = summary_api.markdown_to_html('## 提纲\n\n1. 第一点 **重点**\n2. 第二点\n\n- 补充\n\n<script>alert(1)</script>')
+        self.assertIn('<h2>提纲</h2>', html)
+        self.assertIn('<ol><li>第一点 <strong>重点</strong></li><li>第二点</li></ol>', html)
+        self.assertIn('<ul><li>补充</li></ul>', html)
+        self.assertIn('&lt;script&gt;', html)
+        self.assertNotIn('<script>', html)
+
+
+class SummaryEndpointTests(unittest.TestCase):
+    def fixture(self, root, state='completed', with_document=True):
+        job = root / 'work/jobs/123456abcdef'
+        job.mkdir(parents=True)
+        output = root / 'downloads'
+        output.mkdir()
+        path = output / '12 - 示例文稿.docx'
+        if with_document:
+            write_docx(path, ['https://example.com/video', '示例标题', app.NOTICE, '需要被总结的正文。'])
+        (job / 'job.json').write_text(json.dumps({'state': state, 'document': str(path), 'url': 'https://example.com/video', 'created_at': 1}), encoding='utf-8')
+        return job, output, path
+
+    def test_unconfigured_click_returns_message_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job, output, path = self.fixture(root)
+            missing = root / 'missing.json'
+            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch.dict(os.environ, {**CLEAN_ENV, 'SUMMARY_API_CONFIG': str(missing)}, clear=False):
+                with self.assertRaises(summary_api.SummaryNotConfigured):
+                    app.summarize_job(job.name)
+            self.assertFalse((output / '12 - 示例文稿.md').exists())
+            self.assertTrue(path.is_file())
+
+    def test_saves_same_name_markdown_beside_word(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job, output, path = self.fixture(root)
+            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch('summary_api.summarize_document', return_value='## 示例提纲\n\n1. 正文要点'):
+                result = app.summarize_job(job.name)
+            saved = output / '12 - 示例文稿.md'
+            self.assertTrue(result['saved'])
+            self.assertEqual(result['filename'], saved.name)
+            self.assertEqual(saved.read_text(encoding='utf-8'), '## 示例提纲\n\n1. 正文要点\n')
+            self.assertIn('<h2>示例提纲</h2>', result['html'])
+            self.assertIn('<ol><li>正文要点</li></ol>', result['html'])
+            self.assertNotIn('## 示例提纲', result['html'])
+
+    def test_missing_word_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job, output, path = self.fixture(root, with_document=False)
+            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output):
+                with self.assertRaises(ValueError):
+                    app.summarize_job(job.name)
+
+    def test_http_not_configured_and_success(self):
+        import http.client
+        from http.server import ThreadingHTTPServer
+        server = ThreadingHTTPServer(('127.0.0.1', 0), app.Handler)
+        port = server.server_port
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                job, output, path = self.fixture(root)
+                missing = root / 'missing.json'
+                with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch.object(app, 'PORT', port), patch.dict(os.environ, {**CLEAN_ENV, 'SUMMARY_API_CONFIG': str(missing)}, clear=False):
+                    conn = http.client.HTTPConnection('127.0.0.1', port)
+                    conn.request('POST', f'/summary/{job.name}', body=b'{}', headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
+                    response = conn.getresponse()
+                    payload = json.loads(response.read())
+                    conn.close()
+                    self.assertEqual(response.status, 400)
+                    self.assertEqual(payload['error'], '还没有配置 API')
+                    self.assertFalse((output / '12 - 示例文稿.md').exists())
+                    with patch('summary_api.summarize_document', return_value='## 已完成\n\n1. 要点'):
+                        conn = http.client.HTTPConnection('127.0.0.1', port)
+                        conn.request('POST', f'/summary/{job.name}', body=b'{}', headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
+                        response = conn.getresponse()
+                        payload = json.loads(response.read())
+                        conn.close()
+                    self.assertEqual(response.status, 200)
+                    self.assertTrue(payload['saved'])
+                    self.assertEqual((output / '12 - 示例文稿.md').read_text(encoding='utf-8'), '## 已完成\n\n1. 要点\n')
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+
+if __name__ == '__main__':
+    unittest.main()

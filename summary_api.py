@@ -1,0 +1,234 @@
+"""快速总结的唯一出口。厂长接入 API 时，优先只改配置；请求形状不同时再改本文件。
+
+配置优先级：
+1. 环境变量 SUMMARY_API_URL、SUMMARY_API_KEY、SUMMARY_API_MODEL
+2. 本地文件 summary-api.local.json（已加入 .gitignore，不要提交）
+   可从 summary-api.example.json 复制。可用 SUMMARY_API_CONFIG 指向别的路径。
+
+未配置地址时，summarize_document 抛出 SummaryNotConfigured，提示「还没有配置 API」。
+
+默认请求是常见的对话补全接口：
+POST {url}
+Authorization: Bearer {api_key}    （没有密钥时不发送）
+{"model": "...", "messages": [{"role":"system","content":提示词}, {"role":"user","content":文稿}]}
+
+提示词在 summary_prompt.txt，可直接改，不必改代码。
+返回优先取 choices[0].message.content，并要求它是 Markdown。
+如果服务的请求或返回形状不同，只改 request_summary 和 parse_summary。
+"""
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+
+class SummaryError(ValueError):
+    """Shown to the user. Never include the API key or response secrets."""
+
+
+class SummaryNotConfigured(SummaryError):
+    def __init__(self):
+        super().__init__('还没有配置 API')
+
+
+def config_path(environ=None):
+    environ = os.environ if environ is None else environ
+    override = str(environ.get('SUMMARY_API_CONFIG') or '').strip()
+    if override:
+        return Path(override)
+    return ROOT / 'summary-api.local.json'
+
+
+def load_config(environ=None, path=None):
+    environ = os.environ if environ is None else environ
+    file_path = config_path(environ) if path is None else Path(path)
+    file_cfg = {}
+    if file_path.is_file():
+        try:
+            loaded = json.loads(file_path.read_text(encoding='utf-8'))
+        except (OSError, json.JSONDecodeError):
+            raise SummaryError('总结 API 配置文件无法读取，请检查 summary-api.local.json') from None
+        if not isinstance(loaded, dict):
+            raise SummaryError('总结 API 配置文件必须是 JSON 对象')
+        file_cfg = loaded
+
+    def pick(env_name, file_key):
+        env_value = str(environ.get(env_name) or '').strip()
+        if env_value:
+            return env_value
+        value = file_cfg.get(file_key, '')
+        return str(value).strip() if value is not None else ''
+
+    return {'url': pick('SUMMARY_API_URL', 'url'), 'api_key': pick('SUMMARY_API_KEY', 'api_key'),
+            'model': pick('SUMMARY_API_MODEL', 'model')}
+
+
+def load_prompt():
+    path = ROOT / 'summary_prompt.txt'
+    try:
+        text = path.read_text(encoding='utf-8').strip()
+    except OSError:
+        raise SummaryError('找不到总结提示词 summary_prompt.txt') from None
+    if not text:
+        raise SummaryError('总结提示词是空的')
+    return text
+
+
+def document_plaintext(path):
+    from docx import Document
+    document = Document(path)
+    lines = [paragraph.text.strip() for paragraph in document.paragraphs if paragraph.text.strip()]
+    return '\n\n'.join(lines)
+
+
+def unwrap_markdown_fence(text):
+    stripped = text.strip()
+    match = re.fullmatch(r'```(?:markdown|md)?\s*\n(.*)\n```', stripped, re.DOTALL | re.IGNORECASE)
+    return match.group(1).strip() if match else stripped
+
+
+def parse_summary(raw):
+    """取出 Markdown。兼容对话补全响应，也接受直接返回的 Markdown 文本。"""
+    raw = raw.strip()
+    if not raw:
+        raise SummaryError('总结服务没有返回内容')
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return unwrap_markdown_fence(raw)
+    if isinstance(data, dict):
+        choices = data.get('choices')
+        if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+            message = choices[0].get('message') or {}
+            content = message.get('content') if isinstance(message, dict) else None
+            text = _content_text(content)
+            if text:
+                return unwrap_markdown_fence(text)
+        for key in ('markdown', 'summary', 'content', 'text'):
+            text = _content_text(data.get(key))
+            if text:
+                return unwrap_markdown_fence(text)
+    raise SummaryError('总结服务返回了内容，但没有找到 Markdown 正文。请让 API 返回 choices[0].message.content，或只改 parse_summary。')
+
+
+def _content_text(content):
+    if isinstance(content, str) and content.strip():
+        return content.strip()
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, str) and item.strip():
+                parts.append(item.strip())
+            elif isinstance(item, dict) and isinstance(item.get('text'), str) and item['text'].strip():
+                parts.append(item['text'].strip())
+        if parts:
+            return '\n'.join(parts)
+    return ''
+
+
+def request_summary(config, prompt, document_text, document_name):
+    """唯一的网络调用。换 API 时改这个函数即可。"""
+    from urllib.parse import urlparse
+    parsed = urlparse(config['url'])
+    if parsed.scheme not in ('http', 'https') or not parsed.netloc:
+        raise SummaryError('总结 API 地址需要是完整的 HTTP 或 HTTPS 链接')
+    payload = {'messages': [
+        {'role': 'system', 'content': prompt},
+        {'role': 'user', 'content': f'文件名：{document_name}\n\n{document_text}'},
+    ]}
+    if config.get('model'):
+        payload['model'] = config['model']
+    headers = {'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': 'web-video-to-word-summary'}
+    if config.get('api_key'):
+        headers['Authorization'] = 'Bearer ' + config['api_key']
+    body = json.dumps(payload, ensure_ascii=False).encode()
+    request = urllib.request.Request(config['url'], data=body, headers=headers, method='POST')
+    try:
+        with urllib.request.urlopen(request, timeout=180) as response:
+            raw = response.read().decode('utf-8')
+    except urllib.error.HTTPError as error:
+        raise SummaryError(f'总结服务返回错误（HTTP {error.code}）。请检查 API 地址、密钥和返回格式。') from None
+    except urllib.error.URLError:
+        raise SummaryError('无法连接总结服务。请检查 API 地址和网络。') from None
+    except TimeoutError:
+        raise SummaryError('总结服务超时。请稍后重试。') from None
+    return parse_summary(raw)
+
+
+def summarize_document(path, environ=None, config_file=None):
+    config = load_config(environ=environ, path=config_file)
+    if not config['url']:
+        raise SummaryNotConfigured()
+    text = document_plaintext(path)
+    if not text.strip():
+        raise SummaryError('Word 文稿是空的，无法总结')
+    return request_summary(config, load_prompt(), text, Path(path).name)
+
+
+def markdown_to_html(markdown):
+    """把总结 Markdown 转成不含原始 HTML 的标题、段落和列表。"""
+    import html as html_lib
+    lines = markdown.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+    parts = []
+    paragraph = []
+
+    def inline(text):
+        escaped = html_lib.escape(text)
+        escaped = re.sub(r'`([^`]+)`', r'<code>\1</code>', escaped)
+        escaped = re.sub(r'\*\*([^*]+)\*\*', r'<strong>\1</strong>', escaped)
+        escaped = re.sub(r'__([^_]+)__', r'<strong>\1</strong>', escaped)
+        escaped = re.sub(r'(?<!\*)\*([^*]+)\*(?!\*)', r'<em>\1</em>', escaped)
+        return escaped
+
+    def flush_paragraph():
+        if paragraph:
+            parts.append('<p>' + inline(' '.join(paragraph)) + '</p>')
+            paragraph.clear()
+
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if not line.strip():
+            flush_paragraph()
+            index += 1
+            continue
+        if line.strip().startswith('```'):
+            flush_paragraph()
+            index += 1
+            code = []
+            while index < len(lines) and not lines[index].strip().startswith('```'):
+                code.append(html_lib.escape(lines[index]))
+                index += 1
+            if index < len(lines):
+                index += 1
+            parts.append('<pre><code>' + '\n'.join(code) + '</code></pre>')
+            continue
+        heading = re.match(r'(#{1,6})\s+(.*)$', line.strip())
+        if heading:
+            flush_paragraph()
+            level = len(heading.group(1))
+            parts.append(f'<h{level}>{inline(heading.group(2).strip())}</h{level}>')
+            index += 1
+            continue
+        if re.match(r'\d+[.)]\s+\S', line.strip()) or re.match(r'[-*+]\s+\S', line.strip()):
+            flush_paragraph()
+            ordered = bool(re.match(r'\d+[.)]\s+\S', line.strip()))
+            tag = 'ol' if ordered else 'ul'
+            items = []
+            pattern = r'\d+[.)]\s+(.*)$' if ordered else r'[-*+]\s+(.*)$'
+            while index < len(lines):
+                matched = re.match(pattern, lines[index].strip())
+                if not matched:
+                    break
+                items.append('<li>' + inline(matched.group(1).strip()) + '</li>')
+                index += 1
+            parts.append(f'<{tag}>{"".join(items)}</{tag}>')
+            continue
+        paragraph.append(line.strip())
+        index += 1
+    flush_paragraph()
+    return ''.join(parts)

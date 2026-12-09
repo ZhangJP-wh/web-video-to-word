@@ -1,12 +1,43 @@
 import Cocoa
 import WebKit
+final class ToolWindowBridge: NSObject, WKScriptMessageHandler {
+ weak var window: NSWindow?
+ var baseFrame: NSRect?
+ func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+  guard let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
+  let extra = min(1200, max(200, CGFloat((body["extra"] as? NSNumber)?.doubleValue ?? 560)))
+  DispatchQueue.main.async { [weak self] in self?.apply(action: action, extra: extra) }
+ }
+ func apply(action: String, extra: CGFloat) {
+  guard let window = window else { return }
+  var frame = window.frame
+  if action == "expand" {
+   if baseFrame == nil { baseFrame = frame }
+   var target = (baseFrame?.width ?? frame.width) + extra
+   var originX = frame.origin.x
+   if let screen = window.screen?.visibleFrame {
+    target = min(target, screen.width)
+    if originX + target > screen.maxX { originX = max(screen.minX, screen.maxX - target) }
+   }
+   frame.origin.x = originX
+   frame.size.width = target
+   window.setFrame(frame, display: true, animate: true)
+  } else if action == "restore", let base = baseFrame {
+   window.setFrame(base, display: true, animate: true)
+   baseFrame = nil
+  }
+ }
+}
 final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
  var window: NSWindow!
  var web: WKWebView!
+ var bridge: ToolWindowBridge!
  func applicationDidFinishLaunching(_ notification: Notification) {
   if let icon=Bundle.main.url(forResource:"app-current",withExtension:"icns") {NSApp.applicationIconImage=NSImage(contentsOf:icon)}
   NSApp.appearance = NSAppearance(named: .aqua)
+  bridge = ToolWindowBridge()
   let config = WKWebViewConfiguration()
+  config.userContentController.add(bridge, name: "toolWindow")
   web = WKWebView(frame: .zero, configuration: config)
   web.appearance = NSAppearance(named: .aqua)
   web.uiDelegate = self
@@ -15,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
   window.title = "网页视频转语音识别文字稿（由千问提供支持）"
   window.appearance = NSAppearance(named: .aqua)
   window.contentView = web
+  bridge.window = window
   window.center();window.makeKeyAndOrderFront(nil)
   let menu = NSMenu(); let item = NSMenuItem();menu.addItem(item)
   let appMenu = NSMenu();item.submenu = appMenu
