@@ -203,6 +203,45 @@ class SummaryEndpointTests(unittest.TestCase):
                 self.assertFalse(result['from_file'])
                 self.assertEqual(saved.read_text(encoding='utf-8'), '## 补上的总结\n\n1. 要点\n')
 
+    def test_forced_resummary_replaces_the_saved_markdown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job, output, path = self.fixture(root)
+            saved = output / '12 - 示例文稿.md'
+            saved.write_text('## 旧总结\n\n1. 旧要点\n', encoding='utf-8')
+            job_before = (job / 'job.json').read_text(encoding='utf-8')
+            config = root / 'summary-api.local.json'
+            config_text = json.dumps({'url': 'https://saved.example/v1', 'api_key': 'do-not-touch', 'model': 'demo'})
+            config.write_text(config_text, encoding='utf-8')
+            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch.dict(os.environ, {**CLEAN_ENV, 'SUMMARY_API_CONFIG': str(config)}, clear=False), patch('summary_api.summarize_document', return_value='## 新总结\n\n1. 新要点') as generate:
+                reused = app.summarize_job(job.name)
+                replaced = app.summarize_job(job.name, force=True)
+            self.assertTrue(reused['from_file'])
+            self.assertEqual(reused['markdown'], '## 旧总结\n\n1. 旧要点\n')
+            generate.assert_called_once()
+            self.assertFalse(replaced['from_file'])
+            self.assertIn('<h2>新总结</h2>', replaced['html'])
+            self.assertEqual(saved.read_text(encoding='utf-8'), '## 新总结\n\n1. 新要点\n')
+            self.assertEqual((job / 'job.json').read_text(encoding='utf-8'), job_before)
+            self.assertEqual(config.read_text(encoding='utf-8'), config_text)
+            self.assertNotIn('do-not-touch', json.dumps(replaced))
+
+    def test_failed_forced_resummary_leaves_the_old_markdown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job, output, path = self.fixture(root)
+            saved = output / '12 - 示例文稿.md'
+            original = '## 旧总结\n\n1. 旧要点\n'
+            saved.write_text(original, encoding='utf-8')
+            job_before = (job / 'job.json').read_text(encoding='utf-8')
+            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch('summary_api.summarize_document', side_effect=summary_api.SummaryError('无法连接总结服务。请检查 API 地址和网络。')):
+                with self.assertRaises(summary_api.SummaryError) as error:
+                    app.summarize_job(job.name, force=True)
+            self.assertTrue(error.exception.api_failed)
+            self.assertEqual(saved.read_text(encoding='utf-8'), original)
+            self.assertFalse(saved.with_name(saved.name + '.partial').exists())
+            self.assertEqual((job / 'job.json').read_text(encoding='utf-8'), job_before)
+
     def test_missing_word_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -232,16 +271,29 @@ class SummaryEndpointTests(unittest.TestCase):
                     self.assertEqual(response.status, 400)
                     self.assertEqual(payload['error'], '还没有配置 API')
                     self.assertFalse((output / '12 - 示例文稿.md').exists())
-                    with patch('summary_api.summarize_document', return_value='## 已完成\n\n1. 要点'):
+                    with patch('summary_api.summarize_document', side_effect=['## 已完成\n\n1. 要点', '## 重新总结\n\n1. 新要点']) as generate:
                         conn = http.client.HTTPConnection('127.0.0.1', port)
                         conn.request('POST', f'/summary/{job.name}', body=b'{}', headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
                         response = conn.getresponse()
                         payload = json.loads(response.read())
                         conn.close()
-                    self.assertEqual(response.status, 200)
+                        self.assertEqual(response.status, 200)
+                        self.assertFalse(payload['from_file'])
+                        conn = http.client.HTTPConnection('127.0.0.1', port)
+                        conn.request('POST', f'/summary/{job.name}', body=b'{}', headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
+                        reused = json.loads(conn.getresponse().read())
+                        conn.close()
+                        self.assertTrue(reused['from_file'])
+                        self.assertEqual(generate.call_count, 1)
+                        conn = http.client.HTTPConnection('127.0.0.1', port)
+                        conn.request('POST', f'/summary/{job.name}', body=json.dumps({'force': True}).encode(), headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
+                        replaced = json.loads(conn.getresponse().read())
+                        conn.close()
+                    self.assertEqual(generate.call_count, 2)
+                    self.assertFalse(replaced['from_file'])
+                    self.assertEqual((output / '12 - 示例文稿.md').read_text(encoding='utf-8'), '## 重新总结\n\n1. 新要点\n')
                     self.assertTrue(payload['saved'])
-                    self.assertEqual((output / '12 - 示例文稿.md').read_text(encoding='utf-8'), '## 已完成\n\n1. 要点\n')
-                    self.assertFalse(payload['from_file'])
+                    self.assertEqual(payload['markdown'], '## 已完成\n\n1. 要点')
         finally:
             server.shutdown()
             server.server_close()

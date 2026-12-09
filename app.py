@@ -106,15 +106,16 @@ def saved_summary_markdown(path):
     return text
 
 
-def summarize_job(ident):
-    """Show the saved sibling Markdown, or call the summary API when that file is missing or empty."""
+def summarize_job(ident, force=False):
+    """Show the saved sibling Markdown, or call the summary API when that file is missing, empty, or a new summary was requested."""
     from summary_api import markdown_to_html, summarize_document
     path = document_path(ident)
     target = path.with_suffix('.md')
-    existing = saved_summary_markdown(path)
-    if existing is not None:
-        return {'ok': True, 'markdown': existing, 'html': markdown_to_html(existing),
-                'filename': target.name, 'saved': True, 'save_error': '', 'from_file': True}
+    if not force:
+        existing = saved_summary_markdown(path)
+        if existing is not None:
+            return {'ok': True, 'markdown': existing, 'html': markdown_to_html(existing),
+                    'filename': target.name, 'saved': True, 'save_error': '', 'from_file': True}
     markdown = summarize_document(path)
     saved = True
     save_error = ''
@@ -617,7 +618,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, described)
             summary = re.fullmatch(r'/summary/([0-9a-f]{12})', self.path)
             if summary:
-                return self.reply(200, summarize_job(summary.group(1)))
+                return self.reply(200, summarize_job(summary.group(1), force=data.get('force') is True))
             self.reply(404, {'error': '未找到'})
         except DuplicateTask as error:
             self.close_connection=True

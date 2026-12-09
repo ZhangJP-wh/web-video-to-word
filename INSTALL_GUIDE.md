@@ -99,7 +99,7 @@ bash install.sh --start-only --open  # 启动已安装工具并验证；不重�
 
 Word 已经生成的任务，在“Word 已生成，可以查看”这几个字的紧右边有天蓝色“快速总结”按钮，同一行，中间只留一小段间距。文稿还在生成时没有这个按钮。第一次点击展开右侧总结；再点同一篇则收起；右边正显示另一篇时，点这一篇会换成这一篇的总结并保持展开。点“收起”也同样收起。展开后，同一个窗口向右变宽，右侧白色总结框的上缘与被总结的那张任务卡白色区域的上缘对齐。下缘按总结页自己的内容往下展开，把填写项或总结全文显示完整；页面不够高时整页滚动，不在白框内部再裁切。还没有可显示的总结时，生成过程中显示“正在总结…”，完成后按 Markdown 排版显示标题、序号和列表。点“收起”可回到原来的宽度。
 
-总结写成与该 Word 完全同名的 `.md`，保存在同一个“下载/网页音视频转文字稿（由千问提供语音识别支持）”文件夹。再次点开时，如果这个文件已经有内容，就直接显示它，不再请求总结 API，也不把它当成 API 已经接通。文件不存在，或文件是空的，才会请求 API 并保存。同一页里来回切换时，先马上显示刚才看过的文字，再以文件夹里的文件为准；两边不一致就显示文件。
+总结写成与该 Word 完全同名的 `.md`，保存在同一个“下载/网页音视频转文字稿（由千问提供语音识别支持）”文件夹。再次点开时，如果这个文件已经有内容，就直接显示它，不再请求总结 API，也不把它当成 API 已经接通。文件不存在，或文件是空的，才会请求 API 并保存。同一页里来回切换时，先马上显示刚才看过的文字，再以文件夹里的文件为准；两边不一致就显示文件。总结详情最下面靠右有“重新总结”。点一下会再次请求 API，成功后覆盖右侧文字和同名 Markdown。这次请求失败时，原来的总结和文件都保留，并在按钮上方显示原因。
 
 总结 API 还没有内置地址。没有配置时，右侧总结页提示“还没有配置 API”，并可以在同一页填写地址、密钥和模型。保存后写入本机 `summary-api.local.json`（已在 `.gitignore` 中，不要提交）。密钥框是密码框，保存后页面只显示“已保存密钥”，不再显示完整密钥。密钥框留空表示不修改已经保存的密钥。也可以设置环境变量 `SUMMARY_API_URL`、`SUMMARY_API_KEY`、`SUMMARY_API_MODEL`。环境变量优先于本页保存的值；如果被盖过，总结页会写明哪一项仍以环境变量为准。保存后会自动发一个很短的请求测试 API，不是整篇总结。测试通过，或一次真正请求 API 并成功的总结，填写框会收起，总结最下面显示“API连接正常”和“更改API”。只是打开已经保存的 Markdown，不会变成“API连接正常”。测试或之后的总结发现 API 不可用时，填写框保持显示，并写出原因。
 
@@ -373,15 +373,16 @@ def saved_summary_markdown(path):
     return text
 
 
-def summarize_job(ident):
-    """Show the saved sibling Markdown, or call the summary API when that file is missing or empty."""
+def summarize_job(ident, force=False):
+    """Show the saved sibling Markdown, or call the summary API when that file is missing, empty, or a new summary was requested."""
     from summary_api import markdown_to_html, summarize_document
     path = document_path(ident)
     target = path.with_suffix('.md')
-    existing = saved_summary_markdown(path)
-    if existing is not None:
-        return {'ok': True, 'markdown': existing, 'html': markdown_to_html(existing),
-                'filename': target.name, 'saved': True, 'save_error': '', 'from_file': True}
+    if not force:
+        existing = saved_summary_markdown(path)
+        if existing is not None:
+            return {'ok': True, 'markdown': existing, 'html': markdown_to_html(existing),
+                    'filename': target.name, 'saved': True, 'save_error': '', 'from_file': True}
     markdown = summarize_document(path)
     saved = True
     save_error = ''
@@ -884,7 +885,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, described)
             summary = re.fullmatch(r'/summary/([0-9a-f]{12})', self.path)
             if summary:
-                return self.reply(200, summarize_job(summary.group(1)))
+                return self.reply(200, summarize_job(summary.group(1), force=data.get('force') is True))
             self.reply(404, {'error': '未找到'})
         except DuplicateTask as error:
             self.close_connection=True
@@ -1212,7 +1213,7 @@ body{font:16px/1.7 -apple-system,BlinkMacSystemFont,sans-serif;color:#24322d;bac
 #url::placeholder{color:#757575;opacity:1}#upload-zone{background:#fff;color:#757575;font:inherit;text-align:center;border:1px dashed #c6d1ca;border-radius:8px;padding:12px 14px;cursor:pointer;flex-basis:100%;box-sizing:border-box}#file-name{display:block;font-size:14px;color:#000}#form input[type=url]{order:0}#form button{order:1}#upload-zone{order:2}#qianwen-login{background:#004B93;border-color:#004B93}#qianwen-login:hover{background:#003B75}#form button{background:#D65A00;border-color:#D65A00}#form button:hover{background:#B94D00}.retry-task{background:#FFD54F;border-color:#FFD54F;color:#24322d}.retry-task:hover{background:#FFC928;border-color:#FFC928}#runtime-show{background:#169bb4;border-color:#169bb4}#runtime-show:hover{background:#127e93}#runtime-dialog{width:min(850px,90vw);max-height:85vh;border:1px solid #c6d1ca;border-radius:12px;overflow:auto}#runtime-dialog img{max-width:100%;border:1px solid #ddd}#runtime-dialog::backdrop{background:#0005}.tool-logo{width:122px;height:122px;object-fit:contain;flex:none;margin-right:16px;transform:translate(-6.67px,-3px);transform-origin:top left}h1{display:flex;align-items:flex-start;line-height:1;margin-bottom:16px}.tool-title{color:#287FB8;font-size:58px;line-height:1;font-weight:inherit;min-width:0}.tool-title-main,.tool-title-support{display:block}.tool-title-support{font-size:39px;margin-top:8px;margin-left:-.58em}@media(max-width:800px){.tool-title{font-size:clamp(20px,5.5vw,58px)}.tool-title-support{font-size:.6724em;margin-top:.1333em}.tool-logo{width:2.1034em;height:2.1034em}h1{font-size:clamp(20px,5.5vw,58px)}}.title-actions{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px}.title-actions button{font-size:14px;padding:6px 10px;font-weight:normal}article{margin-right:24px}article h2{line-height:1.3;margin-top:10px;margin-bottom:8px}article>p:not(.actions){line-height:1.35;margin-top:8px;margin-bottom:8px}@media(max-width:600px){article{margin-right:0}}article .action{background:#16A34A;border-color:#16A34A;color:#fff}article .action:hover{background:#15803D;border-color:#15803D}
 .status-line{display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:nowrap}.quick-summary{margin:0;background:#1593D4;border-color:#1593D4;color:#fff;padding:6px 14px;white-space:nowrap}.quick-summary:hover{background:#0E7EB8;border-color:#0E7EB8}
 #workspace{display:flex;align-items:flex-start}#summary-pane[hidden]{display:none}body.summary-open{max-width:1600px}body.summary-open #workspace{width:1600px;gap:32px;align-items:stretch}body.summary-open #tool{flex:0 0 920px;width:920px;max-width:920px}#summary-pane{position:relative;flex:1 1 648px;min-width:648px}
-.summary-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px;flex:none}.summary-head h2{margin:0;font-size:25px;line-height:1.3;color:#1593D4}#summary-collapse{font-size:16px}.summary-task{margin:0 0 8px;font-weight:bold;flex:none}.summary-card{position:relative;width:100%;box-sizing:border-box;overflow:visible;background:#fff;border:1px solid #e0e7e1;border-radius:12px;padding:16px 18px;font-size:18px}.summary-body{overflow:visible;line-height:1.65}.summary-body.pending{color:#62736b}.summary-body.error{color:#a52222;font-weight:bold}.summary-saved{flex:none;margin:8px 0 0}.summary-body h1{font-size:27px;line-height:1.35;margin:8px 0}.summary-body h2{font-size:23px;line-height:1.35;margin:16px 0 8px}.summary-body h3{font-size:19px;line-height:1.35;margin:14px 0 6px}.summary-body p{margin:8px 0}.summary-body ol,.summary-body ul{margin:8px 0;padding-left:1.4em}.summary-body li{margin:4px 0}.summary-body code,.summary-body pre{background:#eef3f0;border-radius:6px}.summary-body code{padding:0 4px}.summary-body pre{padding:12px;overflow:auto}.summary-saved{color:#176538}#summary-api-form{margin:8px 0 0;padding-top:8px;border-top:1px solid #e0e7e1}#summary-api-form[hidden]{display:none}#summary-api-form p{margin:4px 0}#summary-api-form label{display:block;margin:4px 0 2px}#summary-api-form input{width:100%;box-sizing:border-box;padding:4px 8px}#summary-api-form button{background:#1593D4;border-color:#1593D4;color:#fff;padding:6px 14px}#summary-api-status{display:flex;align-items:center;gap:8px;margin:10px 0 0;font-size:14px;color:#176538}#summary-api-status[hidden]{display:none}#summary-api-edit{font-size:13px;padding:2px 8px;background:#fff;color:#245441;border:1px solid #c6d1ca}#summary-api-key-state{color:#176538}#summary-api-note{color:#8b4520}#summary-result.pending{color:#62736b}#summary-result.error{color:#a52222;font-weight:bold}</style>
+.summary-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px;flex:none}.summary-head h2{margin:0;font-size:25px;line-height:1.3;color:#1593D4}#summary-collapse{font-size:16px}.summary-task{margin:0 0 8px;font-weight:bold;flex:none}.summary-card{position:relative;width:100%;box-sizing:border-box;overflow:visible;background:#fff;border:1px solid #e0e7e1;border-radius:12px;padding:16px 18px;font-size:18px}.summary-body{overflow:visible;line-height:1.65}.summary-body.pending{color:#62736b}.summary-body.error{color:#a52222;font-weight:bold}.summary-saved{flex:none;margin:8px 0 0}.summary-body h1{font-size:27px;line-height:1.35;margin:8px 0}.summary-body h2{font-size:23px;line-height:1.35;margin:16px 0 8px}.summary-body h3{font-size:19px;line-height:1.35;margin:14px 0 6px}.summary-body p{margin:8px 0}.summary-body ol,.summary-body ul{margin:8px 0;padding-left:1.4em}.summary-body li{margin:4px 0}.summary-body code,.summary-body pre{background:#eef3f0;border-radius:6px}.summary-body code{padding:0 4px}.summary-body pre{padding:12px;overflow:auto}.summary-saved{color:#176538}#summary-api-form{margin:8px 0 0;padding-top:8px;border-top:1px solid #e0e7e1}#summary-api-form[hidden]{display:none}#summary-api-form p{margin:4px 0}#summary-api-form label{display:block;margin:4px 0 2px}#summary-api-form input{width:100%;box-sizing:border-box;padding:4px 8px}#summary-api-form button{background:#1593D4;border-color:#1593D4;color:#fff;padding:6px 14px}#summary-api-status{display:flex;align-items:center;gap:8px;margin:10px 0 0;font-size:14px;color:#176538}#summary-api-status[hidden]{display:none}#summary-api-edit{font-size:13px;padding:2px 8px;background:#fff;color:#245441;border:1px solid #c6d1ca}#summary-api-key-state{color:#176538}#summary-api-note{color:#8b4520}#summary-result.pending{color:#62736b}#summary-result.error{color:#a52222;font-weight:bold}#summary-again-error{margin:8px 0 0;color:#a52222;font-weight:bold;font-size:16px}#summary-again-error:empty{display:none}.summary-actions{display:flex;justify-content:flex-end;margin:12px 0 0}#summary-again{background:#1593D4;border-color:#1593D4;color:#fff;padding:6px 14px;font-size:16px}#summary-again:hover{background:#0E7EB8;border-color:#0E7EB8}#summary-again:disabled{opacity:.7;cursor:default}</style>
 <div id="workspace"><div id="tool">
 <h1><img class="tool-logo" src="/icons/app-icon.svg" alt="工具Logo"><span class="tool-title"><span class="tool-title-main">网页音视频转文字稿</span><span class="tool-title-support">（由千问提供语音识别支持）</span></span></h1>
 <div class="title-actions"><button type="button" id="qianwen-login">正在验证登录</button> <button type="button" id="runtime-show">显示任务状态</button></div>
@@ -1224,7 +1225,7 @@ body{font:16px/1.7 -apple-system,BlinkMacSystemFont,sans-serif;color:#24322d;bac
 <div id="jobs"></div>
 <dialog id="runtime-dialog"><button id="runtime-close" type="button">关闭状态窗口</button><h2>后台任务状态</h2><p>关闭此窗口只隐藏显示，不会停止后台任务。页面截图每几秒更新。</p><div id="runtime-content"></div></dialog>
 </div>
-<aside id="summary-pane" hidden aria-label="快速总结"><div class="summary-card" id="summary-card"><div class="summary-head"><h2>快速总结</h2><button type="button" id="summary-collapse" class="secondary">收起</button></div><p id="summary-task" class="summary-task"></p><div id="summary-body" class="summary-body"><div id="summary-result"></div><p id="summary-api-status" hidden><span>API连接正常</span><button type="button" id="summary-api-edit">更改API</button></p><form id="summary-api-form" autocomplete="off"><p>填写总结 API</p><label>地址<input id="summary-api-url" name="summary-api-url" type="url" autocomplete="off" placeholder="https://你的服务/v1/chat/completions"></label><label>密钥<input id="summary-api-key" name="summary-api-key" type="password" autocomplete="new-password" placeholder="没有密钥可留空"></label><p id="summary-api-key-state"></p><label>模型<input id="summary-api-model" name="summary-api-model" type="text" autocomplete="off" placeholder="可选"></label><button type="submit">保存</button><p id="summary-api-note"></p></form></div><p id="summary-saved" class="summary-saved"></p></div></aside>
+<aside id="summary-pane" hidden aria-label="快速总结"><div class="summary-card" id="summary-card"><div class="summary-head"><h2>快速总结</h2><button type="button" id="summary-collapse" class="secondary">收起</button></div><p id="summary-task" class="summary-task"></p><div id="summary-body" class="summary-body"><div id="summary-result"></div><p id="summary-api-status" hidden><span>API连接正常</span><button type="button" id="summary-api-edit">更改API</button></p><form id="summary-api-form" autocomplete="off"><p>填写总结 API</p><label>地址<input id="summary-api-url" name="summary-api-url" type="url" autocomplete="off" placeholder="https://你的服务/v1/chat/completions"></label><label>密钥<input id="summary-api-key" name="summary-api-key" type="password" autocomplete="new-password" placeholder="没有密钥可留空"></label><p id="summary-api-key-state"></p><label>模型<input id="summary-api-model" name="summary-api-model" type="text" autocomplete="off" placeholder="可选"></label><button type="submit">保存</button><p id="summary-api-note"></p></form></div><p id="summary-saved" class="summary-saved"></p><p id="summary-again-error"></p><p class="summary-actions"><button type="button" id="summary-again">重新总结</button></p></div></aside>
 </div>
 <script>
 
@@ -1273,7 +1274,11 @@ async function loadSummaryConfig(){try{const response=await fetch('/summary/conf
 function openSummaryPane(){document.body.classList.add('summary-open');const pane=document.querySelector('#summary-pane');pane.hidden=false;expandSummaryWindow();loadSummaryConfig();alignSummaryCard();requestAnimationFrame(()=>requestAnimationFrame(alignSummaryCard))}
 function closeSummaryPane(){summaryTaskId=null;document.body.classList.remove('summary-open');document.querySelector('#summary-pane').hidden=true;restoreSummaryWindow()}
 function showStoredSummary(result,resultBox,saved){resultBox.className='';if(result.html)resultBox.innerHTML=result.html;else resultBox.textContent=result.markdown||'';saved.style.color=result.saved?'#176538':'#a52222';saved.textContent=result.saved?('已保存在 Word 同一文件夹，文件名：'+result.filename):(result.save_error||'未能保存 Markdown 文件')}
-async function startSummary(job){if(summaryClickAction(document.body.classList.contains('summary-open'),summaryTaskId,job.id)==='close'){++summaryRequest;closeSummaryPane();return}const seq=++summaryRequest;summaryTaskId=job.id;openSummaryPane();const task=document.querySelector('#summary-task');const resultBox=document.querySelector('#summary-result');const saved=document.querySelector('#summary-saved');task.textContent=taskHeading(job);const remembered=summaryMemory.get(job.id);if(remembered)showStoredSummary(remembered,resultBox,saved);else{saved.textContent='';saved.style.color='';resultBox.className='';resultBox.textContent=''}alignSummaryCard();const pendingTimer=setTimeout(()=>{if(seq!==summaryRequest)return;resultBox.className='pending';resultBox.textContent='正在总结…';alignSummaryCard()},summaryPendingWait(!!remembered));try{const result=await post('/summary/'+job.id,{});clearTimeout(pendingTimer);summaryMemory.set(job.id,result);if(seq!==summaryRequest)return;showStoredSummary(result,resultBox,saved);if(summaryMarksApiConnected(result))setApiConnected(true);alignSummaryCard()}catch(e){clearTimeout(pendingTimer);if(seq!==summaryRequest)return;resultBox.className='error';resultBox.textContent=e.message||'总结失败';if(e.apiFailed)setApiConnected(false);alignSummaryCard()}}
+function applySummaryResult(result){showStoredSummary(result,document.querySelector('#summary-result'),document.querySelector('#summary-saved'));if(summaryMarksApiConnected(result))setApiConnected(true);alignSummaryCard()}
+function resetResummaryControl(){const button=document.querySelector('#summary-again');button.disabled=false;button.textContent='重新总结';document.querySelector('#summary-again-error').textContent=''}
+async function startSummary(job){if(summaryClickAction(document.body.classList.contains('summary-open'),summaryTaskId,job.id)==='close'){++summaryRequest;closeSummaryPane();return}const seq=++summaryRequest;summaryTaskId=job.id;openSummaryPane();const task=document.querySelector('#summary-task');const resultBox=document.querySelector('#summary-result');const saved=document.querySelector('#summary-saved');task.textContent=taskHeading(job);resetResummaryControl();const remembered=summaryMemory.get(job.id);if(remembered)showStoredSummary(remembered,resultBox,saved);else{saved.textContent='';saved.style.color='';resultBox.className='';resultBox.textContent=''}alignSummaryCard();const pendingTimer=setTimeout(()=>{if(seq!==summaryRequest)return;resultBox.className='pending';resultBox.textContent='正在总结…';alignSummaryCard()},summaryPendingWait(!!remembered));try{const result=await post('/summary/'+job.id,{});clearTimeout(pendingTimer);summaryMemory.set(job.id,result);if(seq!==summaryRequest)return;applySummaryResult(result)}catch(e){clearTimeout(pendingTimer);if(seq!==summaryRequest)return;resultBox.className='error';resultBox.textContent=e.message||'总结失败';if(e.apiFailed)setApiConnected(false);alignSummaryCard()}}
+async function reshowSummary(){if(!summaryTaskId)return;const jobId=summaryTaskId;const seq=++summaryRequest;const button=document.querySelector('#summary-again');const errorLine=document.querySelector('#summary-again-error');button.disabled=true;button.textContent='正在重新总结…';errorLine.textContent='';try{const result=await post('/summary/'+jobId,{force:true});summaryMemory.set(jobId,result);if(seq!==summaryRequest)return;applySummaryResult(result)}catch(e){if(seq!==summaryRequest)return;errorLine.textContent=e.message||'总结失败';if(e.apiFailed)setApiConnected(false);alignSummaryCard()}finally{if(seq===summaryRequest){button.disabled=false;button.textContent='重新总结'}}}
+document.querySelector('#summary-again').onclick=()=>reshowSummary();
 document.querySelector('#summary-api-edit').onclick=()=>setApiConnected(false);
 document.querySelector('#summary-api-form').onsubmit=async e=>{e.preventDefault();const note=document.querySelector('#summary-api-note');note.textContent='正在保存并测试 API…';try{const response=await fetch('/summary/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:document.querySelector('#summary-api-url').value.trim(),api_key:document.querySelector('#summary-api-key').value,model:document.querySelector('#summary-api-model').value.trim()})});const savedConfig=await response.json();if(savedConfig.file_url!==undefined||savedConfig.has_file_key!==undefined)applySummaryConfig(savedConfig);if(!response.ok||savedConfig.api_ok===false){setApiConnected(false);note.textContent=savedConfig.error||'API 无法使用';return}if(document.querySelector('#summary-result').textContent==='还没有配置 API')document.querySelector('#summary-result').textContent='';setApiConnected(true);alignSummaryCard()}catch(err){setApiConnected(false);note.textContent=err.message}};
 window.addEventListener('resize',alignSummaryCard);window.addEventListener('scroll',alignSummaryCard,true);if(window.ResizeObserver){const summaryResize=new ResizeObserver(()=>alignSummaryCard());summaryResize.observe(document.querySelector('#tool'))}
@@ -4783,6 +4788,45 @@ class SummaryEndpointTests(unittest.TestCase):
                 self.assertFalse(result['from_file'])
                 self.assertEqual(saved.read_text(encoding='utf-8'), '## 补上的总结\n\n1. 要点\n')
 
+    def test_forced_resummary_replaces_the_saved_markdown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job, output, path = self.fixture(root)
+            saved = output / '12 - 示例文稿.md'
+            saved.write_text('## 旧总结\n\n1. 旧要点\n', encoding='utf-8')
+            job_before = (job / 'job.json').read_text(encoding='utf-8')
+            config = root / 'summary-api.local.json'
+            config_text = json.dumps({'url': 'https://saved.example/v1', 'api_key': 'do-not-touch', 'model': 'demo'})
+            config.write_text(config_text, encoding='utf-8')
+            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch.dict(os.environ, {**CLEAN_ENV, 'SUMMARY_API_CONFIG': str(config)}, clear=False), patch('summary_api.summarize_document', return_value='## 新总结\n\n1. 新要点') as generate:
+                reused = app.summarize_job(job.name)
+                replaced = app.summarize_job(job.name, force=True)
+            self.assertTrue(reused['from_file'])
+            self.assertEqual(reused['markdown'], '## 旧总结\n\n1. 旧要点\n')
+            generate.assert_called_once()
+            self.assertFalse(replaced['from_file'])
+            self.assertIn('<h2>新总结</h2>', replaced['html'])
+            self.assertEqual(saved.read_text(encoding='utf-8'), '## 新总结\n\n1. 新要点\n')
+            self.assertEqual((job / 'job.json').read_text(encoding='utf-8'), job_before)
+            self.assertEqual(config.read_text(encoding='utf-8'), config_text)
+            self.assertNotIn('do-not-touch', json.dumps(replaced))
+
+    def test_failed_forced_resummary_leaves_the_old_markdown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job, output, path = self.fixture(root)
+            saved = output / '12 - 示例文稿.md'
+            original = '## 旧总结\n\n1. 旧要点\n'
+            saved.write_text(original, encoding='utf-8')
+            job_before = (job / 'job.json').read_text(encoding='utf-8')
+            with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output), patch('summary_api.summarize_document', side_effect=summary_api.SummaryError('无法连接总结服务。请检查 API 地址和网络。')):
+                with self.assertRaises(summary_api.SummaryError) as error:
+                    app.summarize_job(job.name, force=True)
+            self.assertTrue(error.exception.api_failed)
+            self.assertEqual(saved.read_text(encoding='utf-8'), original)
+            self.assertFalse(saved.with_name(saved.name + '.partial').exists())
+            self.assertEqual((job / 'job.json').read_text(encoding='utf-8'), job_before)
+
     def test_missing_word_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -4812,16 +4856,29 @@ class SummaryEndpointTests(unittest.TestCase):
                     self.assertEqual(response.status, 400)
                     self.assertEqual(payload['error'], '还没有配置 API')
                     self.assertFalse((output / '12 - 示例文稿.md').exists())
-                    with patch('summary_api.summarize_document', return_value='## 已完成\n\n1. 要点'):
+                    with patch('summary_api.summarize_document', side_effect=['## 已完成\n\n1. 要点', '## 重新总结\n\n1. 新要点']) as generate:
                         conn = http.client.HTTPConnection('127.0.0.1', port)
                         conn.request('POST', f'/summary/{job.name}', body=b'{}', headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
                         response = conn.getresponse()
                         payload = json.loads(response.read())
                         conn.close()
-                    self.assertEqual(response.status, 200)
+                        self.assertEqual(response.status, 200)
+                        self.assertFalse(payload['from_file'])
+                        conn = http.client.HTTPConnection('127.0.0.1', port)
+                        conn.request('POST', f'/summary/{job.name}', body=b'{}', headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
+                        reused = json.loads(conn.getresponse().read())
+                        conn.close()
+                        self.assertTrue(reused['from_file'])
+                        self.assertEqual(generate.call_count, 1)
+                        conn = http.client.HTTPConnection('127.0.0.1', port)
+                        conn.request('POST', f'/summary/{job.name}', body=json.dumps({'force': True}).encode(), headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
+                        replaced = json.loads(conn.getresponse().read())
+                        conn.close()
+                    self.assertEqual(generate.call_count, 2)
+                    self.assertFalse(replaced['from_file'])
+                    self.assertEqual((output / '12 - 示例文稿.md').read_text(encoding='utf-8'), '## 重新总结\n\n1. 新要点\n')
                     self.assertTrue(payload['saved'])
-                    self.assertEqual((output / '12 - 示例文稿.md').read_text(encoding='utf-8'), '## 已完成\n\n1. 要点\n')
-                    self.assertFalse(payload['from_file'])
+                    self.assertEqual(payload['markdown'], '## 已完成\n\n1. 要点')
         finally:
             server.shutdown()
             server.server_close()
@@ -5489,13 +5546,13 @@ exit $result
 ```text
 {
   ".gitignore": "7f32c715a9c1995a9563b98a37a35eee83cebaea5e26a57c28885d09973e1afe",
-  "app.py": "555596b8d56903f0085abca699f94aa4e234e725771345e1530b488737fb7b10",
+  "app.py": "d87b66b38ed37b417c4286a7277fdf7bfca8b7b4513426503d5242f747358d4d",
   "bilibili_download.py": "286ed2197bb0763f3f060aea40075d0cb4a46c1252ef19a0343358e00dd40f5d",
   "browser_service.py": "4bb4e16ac5b1f0ba53a46e3df01a55b5072f4d1dcbd3c48e745aaf55d8e5136a",
   "check_recovery.py": "7fb929eabc113b13551764fe57caa4f72e7f37f6cded04a75c590fe54e1a3d2d",
   "cloud_migration.py": "cc5c02b953f404a280f0230e836ff9a5fe04f3e7002361ef9b8b8cdc244c07a0",
   "deletion_queue.py": "f9fef20b033ab62baa5fd40b4e1ce383d4bed3c8dde54f80a468417c03dc3cad",
-  "index.html": "c24a5b444009d8917b085c4003851579903fde4c2388440de2e6994f09dd8475",
+  "index.html": "1265200d55c3568456d1f7a51731912a1627bd415fed0271c3576a36a1a6c83b",
   "install-windows.cmd": "181344afef4643cc95c8098d5839cdf8df98963e8d05a13991deb41c8a38c2ed",
   "install-windows.ps1": "727a49a50e928b435c2863aff20dd8b20be4b0c5662d971c71ac8a4554dbaedd",
   "install.py": "33f6b66fd112a1218aa3e8c79af91cc0f731acdf7a0bd457422e8dab99c38651",
@@ -5525,7 +5582,7 @@ exit $result
   "test_reader.py": "6fa5bec1d12e33b21e2df64e4d6588df0a9c90b88e45f6275a4e3d58eeee0036",
   "test_runtime_compat.py": "e7e4d7ddc223a5586ab803f7969a4a6eb69861f64d1257b48f02ade15a939188",
   "test_runtime_status.py": "4b255845c0a0fdb89f76f0fbd04d43d0162c35428ebef9ff3724470abbe6baca",
-  "test_summary.py": "e84ec8cfb332508c9884cf8673238fc1a370929662ba6c533a3abb327ab717a1",
+  "test_summary.py": "48ad69460ec491aec239b0fc08d28e93dccbf6220c72c4f617138698f739f5fc",
   "test_task_controls.py": "4c7ef80bd87e091c6140d660cacd406f932048ba89809b4a9236e1b327d3b9b5",
   "test_task_numbering.py": "0c1223029045edc6ff1210b2376505722b4e30f62ba4ab33c7d340042925afc8",
   "test_youtube_verification.py": "80a4e86f691f5d8996ee4db7c21663f59becec74bda71a5045ba45385c2bb5dc",
