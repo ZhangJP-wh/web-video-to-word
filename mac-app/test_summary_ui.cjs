@@ -33,6 +33,10 @@ assert.equal(context.canQuickSummary({has_document: true, state: 'cleaning'}), t
 assert.equal(context.canQuickSummary({has_document: false, state: 'completed'}), false);
 assert.equal(context.canQuickSummary({state: 'transcribing'}), false);
 assert.equal(context.canQuickSummary(null), false);
+assert.equal(context.summaryClickAction(false, null, 'a'), 'show');
+assert.equal(context.summaryClickAction(false, 'a', 'a'), 'show');
+assert.equal(context.summaryClickAction(true, 'a', 'a'), 'close');
+assert.equal(context.summaryClickAction(true, 'a', 'b'), 'show');
 const buttonAt = source.indexOf("summarize.textContent='快速总结'");
 const gateAt = source.lastIndexOf('if(canQuickSummary(j))', buttonAt);
 assert(gateAt > 0 && gateAt < buttonAt);
