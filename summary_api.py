@@ -67,6 +67,88 @@ def load_config(environ=None, path=None):
             'model': pick('SUMMARY_API_MODEL', 'model')}
 
 
+def _read_file_config(file_path):
+    if not file_path.is_file():
+        return {}
+    try:
+        loaded = json.loads(file_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError):
+        raise SummaryError('总结 API 配置文件无法读取，请检查 summary-api.local.json') from None
+    if not isinstance(loaded, dict):
+        raise SummaryError('总结 API 配置文件必须是 JSON 对象')
+    return loaded
+
+
+def _field_source(environ, file_cfg, env_name, file_key):
+    if str(environ.get(env_name) or '').strip():
+        return 'env'
+    if str(file_cfg.get(file_key) or '').strip():
+        return 'file'
+    return 'none'
+
+
+def describe_config(environ=None, path=None):
+    """页面用的配置状态。不返回密钥本身。"""
+    environ = os.environ if environ is None else environ
+    file_path = config_path(environ) if path is None else Path(path)
+    file_cfg = _read_file_config(file_path)
+    url_from = _field_source(environ, file_cfg, 'SUMMARY_API_URL', 'url')
+    key_from = _field_source(environ, file_cfg, 'SUMMARY_API_KEY', 'api_key')
+    model_from = _field_source(environ, file_cfg, 'SUMMARY_API_MODEL', 'model')
+    notices = []
+    if url_from == 'env':
+        notices.append('地址当前以环境变量 SUMMARY_API_URL 为准，本页保存的地址暂不生效。去掉该环境变量后，才会改用这里保存的地址。')
+    if key_from == 'env':
+        notices.append('密钥当前以环境变量 SUMMARY_API_KEY 为准，本页保存的密钥暂不生效。去掉该环境变量后，才会改用这里保存的密钥。')
+    if model_from == 'env':
+        notices.append('模型当前以环境变量 SUMMARY_API_MODEL 为准，本页保存的模型暂不生效。去掉该环境变量后，才会改用这里保存的模型。')
+    effective = load_config(environ=environ, path=file_path)
+    return {
+        'file_url': str(file_cfg.get('url') or '').strip(),
+        'file_model': str(file_cfg.get('model') or '').strip(),
+        'has_file_key': bool(str(file_cfg.get('api_key') or '').strip()),
+        'configured': bool(effective['url']),
+        'url_from': url_from,
+        'key_from': key_from,
+        'model_from': model_from,
+        'notice': ''.join(notices),
+    }
+
+
+def save_local_config(fields, environ=None, path=None):
+    """把页面填写的三项写入本地配置。空密钥表示不改已保存的密钥。"""
+    environ = os.environ if environ is None else environ
+    file_path = config_path(environ) if path is None else Path(path)
+    existing = _read_file_config(file_path)
+    url = str(fields.get('url') or '').strip()
+    model = str(fields.get('model') or '').strip()
+    if url:
+        from urllib.parse import urlparse
+        parsed = urlparse(url)
+        if parsed.scheme not in ('http', 'https') or not parsed.netloc:
+            raise SummaryError('总结 API 地址需要是完整的 HTTP 或 HTTPS 链接')
+    typed_key = fields.get('api_key')
+    if fields.get('clear_key') and not (isinstance(typed_key, str) and typed_key.strip()):
+        stored_key = ''
+    elif isinstance(typed_key, str) and typed_key.strip():
+        stored_key = typed_key.strip()
+    else:
+        stored_key = str(existing.get('api_key') or '')
+    data = {
+        'url': url,
+        'api_key': stored_key,
+        'model': model,
+        '说明': '本文件由总结页保存，已在 .gitignore 中，不要提交到 Git。环境变量 SUMMARY_API_URL、SUMMARY_API_KEY、SUMMARY_API_MODEL 优先于这里的值。',
+    }
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = file_path.with_name(file_path.name + '.tmp')
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    temporary.replace(file_path)
+    described = describe_config(environ=environ, path=file_path)
+    described['saved'] = True
+    return described
+
+
 def load_prompt():
     path = ROOT / 'summary_prompt.txt'
     try:

@@ -529,6 +529,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, list_jobs())
         if self.path == '/deletions':
             return self.reply(200, get_deletion_queue().results())
+        if self.path == '/summary/config':
+            from summary_api import describe_config
+            return self.reply(200, describe_config())
         match = re.fullmatch(r'/(document|preview)/([0-9a-f]{12})', self.path)
         if match:
             kind, ident = match.groups()
@@ -587,6 +590,9 @@ class Handler(BaseHTTPRequestHandler):
             if match:
                 reveal_document(match.group(1))
                 return self.reply(200, {'ok': True})
+            if self.path == '/summary/config':
+                from summary_api import save_local_config
+                return self.reply(200, save_local_config(data))
             summary = re.fullmatch(r'/summary/([0-9a-f]{12})', self.path)
             if summary:
                 return self.reply(200, summarize_job(summary.group(1)))

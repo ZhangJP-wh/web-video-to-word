@@ -101,10 +101,7 @@ Word 已经生成的任务，在“Word 已生成，可以查看”这几个字�
 
 总结写成与该 Word 完全同名的 `.md`，保存在同一个“下载/网页音视频转文字稿（由千问提供语音识别支持）”文件夹。
 
-总结 API 还没有内置地址。没有配置时，点击按钮会提示“还没有配置 API”，不会崩溃。接入时任选一种方式，不要把密钥写进代码或提交到 Git：
-
-1. 复制 `summary-api.example.json` 为 `summary-api.local.json`，填写 `url`（完整的 HTTP 或 HTTPS 地址）、`api_key`（没有就留空）和可选的 `model`。
-2. 或设置环境变量 `SUMMARY_API_URL`、`SUMMARY_API_KEY`、`SUMMARY_API_MODEL`。环境变量优先于本地文件。
+总结 API 还没有内置地址。没有配置时，右侧总结页提示“还没有配置 API”，并可以在同一页填写地址、密钥和模型。保存后写入本机 `summary-api.local.json`（已在 `.gitignore` 中，不要提交）。密钥框是密码框，保存后页面只显示“已保存密钥”，不再显示完整密钥。密钥框留空表示不修改已经保存的密钥。也可以设置环境变量 `SUMMARY_API_URL`、`SUMMARY_API_KEY`、`SUMMARY_API_MODEL`。环境变量优先于本页保存的值；如果被盖过，总结页会写明哪一项仍以环境变量为准。
 
 默认请求是常见的对话补全格式：POST 到该地址，密钥放在 `Authorization: Bearer`，正文是 `messages`。系统提示词在 `summary_prompt.txt`，要求在尽量不遗漏要点的前提下，用提纲或带序号的段落总结，并且只返回 Markdown。返回内容取 `choices[0].message.content`。如果服务的请求或返回形状不同，只改 `summary_api.py` 里的 `request_summary` 和 `parse_summary`。
 

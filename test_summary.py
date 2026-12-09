@@ -201,5 +201,78 @@ class SummaryEndpointTests(unittest.TestCase):
             thread.join(timeout=3)
 
 
+class SummaryConfigFormTests(unittest.TestCase):
+    def test_page_save_stores_key_locally_without_returning_it(self):
+        secret = 'page-secret-do-not-return'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'summary-api.local.json'
+            env = {**CLEAN_ENV, 'SUMMARY_API_CONFIG': str(path)}
+            with patch.dict(os.environ, env, clear=False):
+                saved = summary_api.save_local_config({'url': 'https://saved.example/v1', 'api_key': secret, 'model': 'demo'})
+                again = summary_api.save_local_config({'url': 'https://saved.example/v1', 'api_key': '', 'model': 'demo'})
+            blob = json.dumps(saved, ensure_ascii=False) + json.dumps(again, ensure_ascii=False)
+            self.assertNotIn(secret, blob)
+            self.assertNotIn('api_key', blob)
+            self.assertTrue(saved['has_file_key'])
+            self.assertTrue(saved['configured'])
+            self.assertEqual(saved['file_url'], 'https://saved.example/v1')
+            stored = json.loads(path.read_text(encoding='utf-8'))
+            self.assertEqual(stored['api_key'], secret)
+            self.assertEqual(stored['api_key'], json.loads(path.read_text(encoding='utf-8'))['api_key'])
+            self.assertTrue(again['has_file_key'])
+            with patch.dict(os.environ, env, clear=False):
+                self.assertEqual(summary_api.load_config()['url'], 'https://saved.example/v1')
+                self.assertEqual(summary_api.load_config()['api_key'], secret)
+
+    def test_environment_override_is_explained_and_still_wins(self):
+        secret = 'file-secret-not-used'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'summary-api.local.json'
+            env = {**CLEAN_ENV, 'SUMMARY_API_CONFIG': str(path), 'SUMMARY_API_URL': 'https://env.example/v1', 'SUMMARY_API_KEY': 'env-secret'}
+            with patch.dict(os.environ, env, clear=False):
+                described = summary_api.save_local_config({'url': 'https://file.example/v1', 'api_key': secret, 'model': 'file-model'})
+                effective = summary_api.load_config()
+            self.assertEqual(effective['url'], 'https://env.example/v1')
+            self.assertEqual(effective['api_key'], 'env-secret')
+            self.assertEqual(described['file_url'], 'https://file.example/v1')
+            self.assertEqual(described['url_from'], 'env')
+            self.assertEqual(described['key_from'], 'env')
+            self.assertIn('SUMMARY_API_URL', described['notice'])
+            self.assertIn('SUMMARY_API_KEY', described['notice'])
+            self.assertNotIn(secret, json.dumps(described))
+            self.assertNotIn('env-secret', json.dumps(described))
+
+    def test_http_config_round_trip_hides_secret(self):
+        import http.client
+        secret = 'http-secret-do-not-show'
+        server = ThreadingHTTPServer(('127.0.0.1', 0), app.Handler)
+        port = server.server_port
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / 'summary-api.local.json'
+                env = {**CLEAN_ENV, 'SUMMARY_API_CONFIG': str(path)}
+                with patch.object(app, 'PORT', port), patch.dict(os.environ, env, clear=False):
+                    conn = http.client.HTTPConnection('127.0.0.1', port)
+                    conn.request('POST', '/summary/config', body=json.dumps({'url': 'https://saved.example/v1', 'api_key': secret, 'model': 'demo'}).encode(), headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
+                    response = conn.getresponse()
+                    posted = response.read().decode()
+                    conn.close()
+                    self.assertEqual(response.status, 200)
+                    self.assertNotIn(secret, posted)
+                    conn = http.client.HTTPConnection('127.0.0.1', port)
+                    conn.request('GET', '/summary/config')
+                    fetched = conn.getresponse().read().decode()
+                    conn.close()
+                    self.assertNotIn(secret, fetched)
+                    self.assertTrue(json.loads(fetched)['has_file_key'])
+                    self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['api_key'], secret)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+
 if __name__ == '__main__':
     unittest.main()
