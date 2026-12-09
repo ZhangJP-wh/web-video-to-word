@@ -4,6 +4,7 @@ import os
 import tempfile
 import threading
 import unittest
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -272,6 +273,52 @@ class SummaryConfigFormTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=3)
+
+
+class HttpsVerificationTests(unittest.TestCase):
+    def test_context_requires_verification_and_includes_certifi(self):
+        import certifi
+        import ssl
+        context = summary_api.https_context()
+        bundled = ssl.create_default_context(cafile=certifi.where())
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+        self.assertNotEqual(context.verify_mode, ssl.CERT_NONE)
+        self.assertGreaterEqual(context.cert_store_stats()['x509_ca'], bundled.cert_store_stats()['x509_ca'])
+        self.assertGreater(bundled.cert_store_stats()['x509_ca'], 0)
+
+    def test_request_uses_that_context(self):
+        import ssl
+        from io import BytesIO
+        payload = json.dumps({'choices': [{'message': {'content': '## 提纲\n\n1. 要点'}}]}).encode()
+
+        class Response(BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+        with patch('urllib.request.urlopen', return_value=Response(payload)) as opened:
+            text = summary_api.request_summary({'url': 'https://api.example/v1/chat/completions', 'api_key': '', 'model': ''}, '提示', '正文', '文稿.docx')
+        self.assertIn('要点', text)
+        context = opened.call_args.kwargs['context']
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+
+    def test_certificate_failure_is_not_described_as_a_dead_network(self):
+        import ssl
+        failure = urllib.error.URLError(ssl.SSLError('CERTIFICATE_VERIFY_FAILED'))
+        refused = urllib.error.URLError(ConnectionRefusedError())
+        with patch('urllib.request.urlopen', side_effect=failure):
+            with self.assertRaises(summary_api.SummaryError) as cert_error:
+                summary_api.request_summary({'url': 'https://api.example/v1', 'api_key': '', 'model': ''}, '提示', '正文', '文稿.docx')
+        self.assertIn('证书', str(cert_error.exception))
+        self.assertNotIn('无法连接总结服务', str(cert_error.exception))
+        with patch('urllib.request.urlopen', side_effect=refused):
+            with self.assertRaises(summary_api.SummaryError) as network_error:
+                summary_api.request_summary({'url': 'https://api.example/v1', 'api_key': '', 'model': ''}, '提示', '正文', '文稿.docx')
+        self.assertIn('网络', str(network_error.exception))
 
 
 if __name__ == '__main__':

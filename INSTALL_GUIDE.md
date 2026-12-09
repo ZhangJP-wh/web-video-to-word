@@ -3092,6 +3092,53 @@ def _content_text(content):
     return ''
 
 
+def _extra_ca_files():
+    """System CA bundles that python.org builds often do not load by default."""
+    candidates = [
+        os.environ.get('SSL_CERT_FILE', ''),
+        '/etc/ssl/cert.pem',
+        '/private/etc/ssl/cert.pem',
+        '/etc/ssl/certs/ca-certificates.crt',
+        '/etc/pki/tls/certs/ca-bundle.crt',
+        '/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem',
+    ]
+    found = []
+    for candidate in candidates:
+        if candidate and candidate not in found and Path(candidate).is_file():
+            found.append(candidate)
+    return found
+
+
+def https_context():
+    """Verify HTTPS with certifi plus the system store or CA file. Never disable verification.
+
+    python.org Python on Mac often has an empty OpenSSL cert directory, so the default
+    context has no CA certificates and every HTTPS call fails. Windows already loads the
+    system certificate store in create_default_context; certifi covers the public roots
+    on both systems.
+    """
+    import ssl
+    import certifi
+    context = ssl.create_default_context()
+    context.load_verify_locations(cafile=certifi.where())
+    for path in _extra_ca_files():
+        try:
+            context.load_verify_locations(cafile=path)
+        except (OSError, ssl.SSLError):
+            continue
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.check_hostname = True
+    return context
+
+
+def _certificate_failure(error):
+    import ssl
+    reason = getattr(error, 'reason', error)
+    if isinstance(reason, ssl.SSLError):
+        return True
+    return 'CERTIFICATE_VERIFY_FAILED' in str(reason)
+
+
 def request_summary(config, prompt, document_text, document_name):
     """唯一的网络调用。换 API 时改这个函数即可。"""
     from urllib.parse import urlparse
@@ -3110,11 +3157,13 @@ def request_summary(config, prompt, document_text, document_name):
     body = json.dumps(payload, ensure_ascii=False).encode()
     request = urllib.request.Request(config['url'], data=body, headers=headers, method='POST')
     try:
-        with urllib.request.urlopen(request, timeout=180) as response:
+        with urllib.request.urlopen(request, timeout=180, context=https_context()) as response:
             raw = response.read().decode('utf-8')
     except urllib.error.HTTPError as error:
         raise SummaryError(f'总结服务返回错误（HTTP {error.code}）。请检查 API 地址、密钥和返回格式。') from None
-    except urllib.error.URLError:
+    except urllib.error.URLError as error:
+        if _certificate_failure(error):
+            raise SummaryError('无法验证总结服务的 HTTPS 证书。请检查 API 地址，或确认网络没有拦截 HTTPS。') from None
         raise SummaryError('无法连接总结服务。请检查 API 地址和网络。') from None
     except TimeoutError:
         raise SummaryError('总结服务超时。请稍后重试。') from None
@@ -4479,6 +4528,7 @@ import os
 import tempfile
 import threading
 import unittest
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -4747,6 +4797,52 @@ class SummaryConfigFormTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=3)
+
+
+class HttpsVerificationTests(unittest.TestCase):
+    def test_context_requires_verification_and_includes_certifi(self):
+        import certifi
+        import ssl
+        context = summary_api.https_context()
+        bundled = ssl.create_default_context(cafile=certifi.where())
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+        self.assertNotEqual(context.verify_mode, ssl.CERT_NONE)
+        self.assertGreaterEqual(context.cert_store_stats()['x509_ca'], bundled.cert_store_stats()['x509_ca'])
+        self.assertGreater(bundled.cert_store_stats()['x509_ca'], 0)
+
+    def test_request_uses_that_context(self):
+        import ssl
+        from io import BytesIO
+        payload = json.dumps({'choices': [{'message': {'content': '## 提纲\n\n1. 要点'}}]}).encode()
+
+        class Response(BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+        with patch('urllib.request.urlopen', return_value=Response(payload)) as opened:
+            text = summary_api.request_summary({'url': 'https://api.example/v1/chat/completions', 'api_key': '', 'model': ''}, '提示', '正文', '文稿.docx')
+        self.assertIn('要点', text)
+        context = opened.call_args.kwargs['context']
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+
+    def test_certificate_failure_is_not_described_as_a_dead_network(self):
+        import ssl
+        failure = urllib.error.URLError(ssl.SSLError('CERTIFICATE_VERIFY_FAILED'))
+        refused = urllib.error.URLError(ConnectionRefusedError())
+        with patch('urllib.request.urlopen', side_effect=failure):
+            with self.assertRaises(summary_api.SummaryError) as cert_error:
+                summary_api.request_summary({'url': 'https://api.example/v1', 'api_key': '', 'model': ''}, '提示', '正文', '文稿.docx')
+        self.assertIn('证书', str(cert_error.exception))
+        self.assertNotIn('无法连接总结服务', str(cert_error.exception))
+        with patch('urllib.request.urlopen', side_effect=refused):
+            with self.assertRaises(summary_api.SummaryError) as network_error:
+                summary_api.request_summary({'url': 'https://api.example/v1', 'api_key': '', 'model': ''}, '提示', '正文', '文稿.docx')
+        self.assertIn('网络', str(network_error.exception))
 
 
 if __name__ == '__main__':
@@ -5241,7 +5337,7 @@ exit $result
   "smoke_qianwen_runner.py": "10c6047ad2b7ae20cac3945b41f8afdc047975fd2da3ef0dc576f3753a512409",
   "start-windows.cmd": "c7337ce90691fcda24e0bf19b584ff342288322681552433921f92ef399ed9b8",
   "summary-api.example.json": "af2808db56f74a38422fee21c6bfafa76eb8edae85e9d9b6fb7826060d5665ac",
-  "summary_api.py": "bdcf8938d0cf466209cf8afa4ba28b5a175e0dafd23f2a2e8666becce15fc3d8",
+  "summary_api.py": "5426a4eab4387df4d6b82990b801d7bda15ea4272dd21a57ef466ae5258d08ab",
   "summary_prompt.txt": "88852c4c516c593ab254a7330260143375eaf8210eb65cf317743619f9c586b0",
   "task_controls.py": "e452af89723c6a0506012cb48a931bb7286132925ed33d56db0069ef6e29fba4",
   "task_numbering.py": "fb2249ca9dc6d7c8fb7ac28cf9e23e15d6796f544e8dc2faed6d67ca8dcbb34e",
@@ -5255,7 +5351,7 @@ exit $result
   "test_reader.py": "6fa5bec1d12e33b21e2df64e4d6588df0a9c90b88e45f6275a4e3d58eeee0036",
   "test_runtime_compat.py": "e7e4d7ddc223a5586ab803f7969a4a6eb69861f64d1257b48f02ade15a939188",
   "test_runtime_status.py": "4b255845c0a0fdb89f76f0fbd04d43d0162c35428ebef9ff3724470abbe6baca",
-  "test_summary.py": "92dbe0f9797d49fd2bc0f31c555be4750f6bf38ce4146a9beedc87b1c67d6324",
+  "test_summary.py": "16d04383635473fcc87650269b9fef4e421dd42567f400b6886e90f162a241d1",
   "test_task_controls.py": "4c7ef80bd87e091c6140d660cacd406f932048ba89809b4a9236e1b327d3b9b5",
   "test_task_numbering.py": "0c1223029045edc6ff1210b2376505722b4e30f62ba4ab33c7d340042925afc8",
   "test_youtube_verification.py": "80a4e86f691f5d8996ee4db7c21663f59becec74bda71a5045ba45385c2bb5dc",

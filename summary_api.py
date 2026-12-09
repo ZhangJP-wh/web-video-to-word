@@ -212,6 +212,53 @@ def _content_text(content):
     return ''
 
 
+def _extra_ca_files():
+    """System CA bundles that python.org builds often do not load by default."""
+    candidates = [
+        os.environ.get('SSL_CERT_FILE', ''),
+        '/etc/ssl/cert.pem',
+        '/private/etc/ssl/cert.pem',
+        '/etc/ssl/certs/ca-certificates.crt',
+        '/etc/pki/tls/certs/ca-bundle.crt',
+        '/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem',
+    ]
+    found = []
+    for candidate in candidates:
+        if candidate and candidate not in found and Path(candidate).is_file():
+            found.append(candidate)
+    return found
+
+
+def https_context():
+    """Verify HTTPS with certifi plus the system store or CA file. Never disable verification.
+
+    python.org Python on Mac often has an empty OpenSSL cert directory, so the default
+    context has no CA certificates and every HTTPS call fails. Windows already loads the
+    system certificate store in create_default_context; certifi covers the public roots
+    on both systems.
+    """
+    import ssl
+    import certifi
+    context = ssl.create_default_context()
+    context.load_verify_locations(cafile=certifi.where())
+    for path in _extra_ca_files():
+        try:
+            context.load_verify_locations(cafile=path)
+        except (OSError, ssl.SSLError):
+            continue
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.check_hostname = True
+    return context
+
+
+def _certificate_failure(error):
+    import ssl
+    reason = getattr(error, 'reason', error)
+    if isinstance(reason, ssl.SSLError):
+        return True
+    return 'CERTIFICATE_VERIFY_FAILED' in str(reason)
+
+
 def request_summary(config, prompt, document_text, document_name):
     """唯一的网络调用。换 API 时改这个函数即可。"""
     from urllib.parse import urlparse
@@ -230,11 +277,13 @@ def request_summary(config, prompt, document_text, document_name):
     body = json.dumps(payload, ensure_ascii=False).encode()
     request = urllib.request.Request(config['url'], data=body, headers=headers, method='POST')
     try:
-        with urllib.request.urlopen(request, timeout=180) as response:
+        with urllib.request.urlopen(request, timeout=180, context=https_context()) as response:
             raw = response.read().decode('utf-8')
     except urllib.error.HTTPError as error:
         raise SummaryError(f'总结服务返回错误（HTTP {error.code}）。请检查 API 地址、密钥和返回格式。') from None
-    except urllib.error.URLError:
+    except urllib.error.URLError as error:
+        if _certificate_failure(error):
+            raise SummaryError('无法验证总结服务的 HTTPS 证书。请检查 API 地址，或确认网络没有拦截 HTTPS。') from None
         raise SummaryError('无法连接总结服务。请检查 API 地址和网络。') from None
     except TimeoutError:
         raise SummaryError('总结服务超时。请稍后重试。') from None
