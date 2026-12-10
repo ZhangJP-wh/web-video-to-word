@@ -63,7 +63,8 @@ def document_path(ident):
     return path
 
 
-def preview_document(ident):
+def document_html(ident):
+    """Readable HTML for one Word file: titles, headings, and paragraphs. No page chrome."""
     from docx import Document
     doc = Document(document_path(ident))
     parts = []
@@ -77,11 +78,16 @@ def preview_document(ident):
             parts.append(f'<p class=notice>{text}</p>')
         else:
             parts.append(f'<p>{text}</p>')
+    return ''.join(parts)
+
+
+def preview_document(ident):
+    body = document_html(ident)
     return ('''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>查看文稿</title>
 <style>body{max-width:850px;margin:40px auto;padding:0 24px;font:18px/1.9 -apple-system,sans-serif;color:#24322d}p{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#245441}h1{font-size:30px}.notice{background:#fff3cd;color:#9c0006;font-weight:bold;padding:16px;border-left:4px solid #b07800}</style>'''
             + f'<a href="/">返回任务列表</a> · <a href="/document/{ident}" download>下载 Word</a>'
-            + '<main>' + ''.join(parts) + '</main></html>').encode()
+            + '<main>' + body + '</main></html>').encode()
 
 
 def reveal_document(ident):
@@ -562,6 +568,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/summary/config':
             from summary_api import describe_config
             return self.reply(200, describe_config())
+        body_view = re.fullmatch(r'/preview/([0-9a-f]{12})/body', self.path)
+        if body_view:
+            try:
+                return self.reply(200, {'html': document_html(body_view.group(1))})
+            except (OSError, ValueError):
+                return self.reply(404, {'error': '文档不存在'})
         match = re.fullmatch(r'/(document|preview)/([0-9a-f]{12})', self.path)
         if match:
             kind, ident = match.groups()

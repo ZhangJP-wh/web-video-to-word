@@ -30,10 +30,14 @@ class PageTests(unittest.TestCase):
             job, output, path = self.fixture(root)
             with patch.object(app, 'WORK', root / 'work'), patch.object(app, 'OUTPUT', output):
                 page = app.preview_document(job.name).decode()
+                fragment = app.document_html(job.name)
             self.assertIn('全文末尾 &lt;script&gt;不能执行&lt;/script&gt;', page)
             self.assertIn(app.NOTICE, page)
             self.assertIn('class=notice', page)
             self.assertNotIn('<script>', page)
+            self.assertIn(fragment, page)
+            self.assertIn('<h1>', fragment)
+            self.assertNotIn('<script>', fragment)
 
     def test_reveal_exact_document_without_shell(self):
         with tempfile.TemporaryDirectory() as tmp:
