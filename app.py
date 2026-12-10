@@ -63,7 +63,8 @@ def document_path(ident):
     return path
 
 
-def preview_document(ident):
+def document_html(ident):
+    """Readable HTML for one Word file: titles, headings, and paragraphs. No page chrome."""
     from docx import Document
     doc = Document(document_path(ident))
     parts = []
@@ -77,11 +78,16 @@ def preview_document(ident):
             parts.append(f'<p class=notice>{text}</p>')
         else:
             parts.append(f'<p>{text}</p>')
+    return ''.join(parts)
+
+
+def preview_document(ident):
+    body = document_html(ident)
     return ('''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>查看文稿</title>
 <style>body{max-width:850px;margin:40px auto;padding:0 24px;font:18px/1.9 -apple-system,sans-serif;color:#24322d}p{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#245441}h1{font-size:30px}.notice{background:#fff3cd;color:#9c0006;font-weight:bold;padding:16px;border-left:4px solid #b07800}</style>'''
             + f'<a href="/">返回任务列表</a> · <a href="/document/{ident}" download>下载 Word</a>'
-            + '<main>' + ''.join(parts) + '</main></html>').encode()
+            + '<main>' + body + '</main></html>').encode()
 
 
 def reveal_document(ident):
@@ -93,6 +99,42 @@ def reveal_document(ident):
                             capture_output=True, text=True, timeout=15)
     if result.returncode:
         raise ValueError('Mac 未能打开 Finder。请从 Finder 双击启动文件，在正常环境中重启网页服务后再试。')
+
+
+def saved_summary_markdown(path):
+    """Sibling Markdown with the same base name. Missing or blank files are not a summary."""
+    target = Path(path).with_suffix('.md')
+    if not target.is_file():
+        return None
+    text = target.read_text(encoding='utf-8')
+    if not text.strip():
+        return None
+    return text
+
+
+def summarize_job(ident, force=False):
+    """Show the saved sibling Markdown, or call the summary API when that file is missing, empty, or a new summary was requested."""
+    from summary_api import markdown_to_html, summarize_document
+    path = document_path(ident)
+    target = path.with_suffix('.md')
+    if not force:
+        existing = saved_summary_markdown(path)
+        if existing is not None:
+            return {'ok': True, 'markdown': existing, 'html': markdown_to_html(existing),
+                    'filename': target.name, 'saved': True, 'save_error': '', 'from_file': True}
+    markdown = summarize_document(path)
+    saved = True
+    save_error = ''
+    try:
+        text = markdown if markdown.endswith('\n') else markdown + '\n'
+        partial = target.with_name(target.name + '.partial')
+        partial.write_text(text, encoding='utf-8')
+        partial.replace(target)
+    except OSError:
+        saved = False
+        save_error = '总结已生成，但未能写入 Markdown 文件。'
+    return {'ok': True, 'markdown': markdown, 'html': markdown_to_html(markdown),
+            'filename': target.name, 'saved': saved, 'save_error': save_error, 'from_file': False}
 
 
 
@@ -153,6 +195,18 @@ def task_created_at(folder):
     return getattr(stat, 'st_birthtime', stat.st_mtime)
 
 
+def job_has_summary(item):
+    """True when the Word file already has a same-name Markdown with content."""
+    document = item.get('document') or ''
+    path = Path(document)
+    if not path.is_file():
+        return False
+    try:
+        return saved_summary_markdown(path) is not None
+    except (OSError, UnicodeError):
+        return False
+
+
 def list_jobs():
     from task_numbering import numbers
     numbering=numbers(WORK)
@@ -169,6 +223,7 @@ def list_jobs():
                 item['title'] = json.loads(title_path.read_text(encoding="utf-8")).get('title')
             item['created_at'] = item.get('created_at', task_created_at(path.parent))
             item['has_document'] = bool(item.get('document') and Path(item['document']).is_file())
+            item['has_summary'] = job_has_summary(item)
             items.append(item)
         except (ValueError, OSError):
             pass
@@ -181,6 +236,7 @@ def submission_result(ident):
     item=json.loads((folder/'job.json').read_text())
     item.update(id=ident,task_number=numbers(WORK)[ident])
     item['has_document']=bool(item.get('document') and Path(item['document']).is_file())
+    item['has_summary']=job_has_summary(item)
     return {'id':ident,'job':item}
 
 
@@ -509,6 +565,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, list_jobs())
         if self.path == '/deletions':
             return self.reply(200, get_deletion_queue().results())
+        if self.path == '/summary/config':
+            from summary_api import describe_config
+            return self.reply(200, describe_config())
+        body_view = re.fullmatch(r'/preview/([0-9a-f]{12})/body', self.path)
+        if body_view:
+            try:
+                return self.reply(200, {'html': document_html(body_view.group(1))})
+            except (OSError, ValueError):
+                return self.reply(404, {'error': '文档不存在'})
         match = re.fullmatch(r'/(document|preview)/([0-9a-f]{12})', self.path)
         if match:
             kind, ident = match.groups()
@@ -567,12 +632,28 @@ class Handler(BaseHTTPRequestHandler):
             if match:
                 reveal_document(match.group(1))
                 return self.reply(200, {'ok': True})
+            if self.path == '/summary/config':
+                from summary_api import SummaryError, probe_summary_api, save_local_config
+                described = save_local_config(data)
+                try:
+                    probe_summary_api()
+                except SummaryError as error:
+                    described.update(api_ok=False, error=str(error), api_failed=True)
+                    return self.reply(400, described)
+                described['api_ok'] = True
+                return self.reply(200, described)
+            summary = re.fullmatch(r'/summary/([0-9a-f]{12})', self.path)
+            if summary:
+                return self.reply(200, summarize_job(summary.group(1), force=data.get('force') is True))
             self.reply(404, {'error': '未找到'})
         except DuplicateTask as error:
             self.close_connection=True
             return self.reply(409,{'error':str(error),'duplicate':True,'task_numbers':error.task_numbers})
         except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
-            self.reply(400, {'error': str(error)})
+            payload = {'error': str(error)}
+            if getattr(error, 'api_failed', False):
+                payload['api_failed'] = True
+            self.reply(400, payload)
 
 
 if __name__ == '__main__':
