@@ -369,8 +369,7 @@ def open_login():
 
 
 def enqueue(url, engine="qianwen", recovery=False):
-    if engine != "qianwen":
-        raise ValueError("不支持的语音识别方式")
+    """Queue a task. YouTube and X select Gemini from the link; other callers may still pass engine."""
     ident = hashlib.sha256(url.encode()).hexdigest()[:12]
     local = url.startswith('local://') and (WORK/'jobs'/ident/'job.json').is_file()
     if not local and (urlparse(url).scheme not in ('http', 'https') or not urlparse(url).hostname):
@@ -391,8 +390,9 @@ def enqueue(url, engine="qianwen", recovery=False):
             except BlockingIOError:
                 return ident
             (folder/'.deleting').unlink(missing_ok=True)
+            from gemini_transcribe import engine_for
             meta.setdefault('created_at', task_created_at(folder))
-            meta.update(url=url, state='queued', engine=engine)
+            meta.update(url=url, state='queued', engine=engine_for(url, meta.get('source_kind')))
             if recovery:meta['recovery_requested']=True
             meta.pop('error', None)
             save_json(folder / 'job.json', meta)
@@ -487,7 +487,10 @@ def reject_duplicate(url=None, original_name=None):
 def submit_url(url, restart=False):
     with submission_mutex:
         if not restart:reject_duplicate(url=url)
-        return enqueue(url,'qianwen')
+        from gemini_transcribe import engine_for, require_configured
+        if engine_for(url) == 'gemini':
+            require_configured()
+        return enqueue(url)
 
 MEDIA_EXTENSIONS={'.mp4','.mov','.mkv','.webm','.avi','.wmv','.m4v','.flv','.mp3','.wav','.m4a','.aac','.ogg','.flac','.aiff','.wma','.amr','.mpeg','.mpg','.opus'}
 
@@ -567,7 +570,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, get_deletion_queue().results())
         if self.path == '/summary/config':
             from summary_api import describe_config
-            return self.reply(200, describe_config())
+            from gemini_transcribe import describe_config as describe_gemini
+            payload = describe_config()
+            payload.update(describe_gemini())
+            return self.reply(200, payload)
         body_view = re.fullmatch(r'/preview/([0-9a-f]{12})/body', self.path)
         if body_view:
             try:
@@ -633,8 +639,19 @@ class Handler(BaseHTTPRequestHandler):
                 reveal_document(match.group(1))
                 return self.reply(200, {'ok': True})
             if self.path == '/summary/config':
-                from summary_api import SummaryError, probe_summary_api, save_local_config
-                described = save_local_config(data)
+                from summary_api import SummaryError, describe_config, probe_summary_api, save_local_config
+                from gemini_transcribe import save_request_config
+                try:
+                    described = save_local_config(data)
+                except SummaryError as error:
+                    described = describe_config()
+                    described.update(save_request_config(data))
+                    described.update(api_ok=False, error=str(error), api_failed=True)
+                    return self.reply(400, described)
+                described.update(save_request_config(data))
+                if not described.get('configured'):
+                    described['summary_skipped'] = True
+                    return self.reply(200, described)
                 try:
                     probe_summary_api()
                 except SummaryError as error:

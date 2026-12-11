@@ -128,14 +128,16 @@ def prepare(args):
             if meta.get('state') == 'completed' and (job / 'raw-transcript.json').exists():
                 build_document(job)
                 return
+        from gemini_transcribe import GEMINI_MODEL, engine_for, require_configured
+        engine = engine_for(args.url, meta.get('source_kind'))
         cached=job/'raw-transcript.json'
         if cached.is_file():
             try:raw=json.loads(cached.read_text())
             except (OSError,ValueError):raw={}
-            if raw.get('segments'):
+            if raw.get('segments') and (engine != 'gemini' or raw.get('model') == GEMINI_MODEL):
                 build_document(job,raw)
                 return
-        if meta.get('qianwen_task_failed'):
+        if engine != 'gemini' and meta.get('qianwen_task_failed'):
             from qianwen_browser import delete_cloud
             try:
                 delete_cloud(job)
@@ -150,9 +152,14 @@ def prepare(args):
             save_json(job/'job.json',meta)
         meta.setdefault('created_at', getattr(job.stat(), 'st_birthtime', job.stat().st_mtime))
         meta.pop('error', None)
+        meta['engine'] = engine
+        if engine == 'gemini':
+            meta.pop('qianwen_task_failed', None)
         meta['state'] = 'downloading'
         save_json(job / 'job.json', meta)
         try:
+            if engine == 'gemini':
+                require_configured()
             media_folder = job / 'media'
             options = {'noplaylist': True, 'ffmpeg_location': str(Path(ff).parent),
                        'format': 'bestvideo[height<=480]+bestaudio/best/bestaudio',
@@ -216,13 +223,23 @@ def prepare(args):
             meta['audio_duration'] = duration
             if meta.get('duration') and abs(duration - meta['duration']) > max(5, duration * .01):
                 raise ValueError('下载音轨时长与网页时长不符，需要检查')
-            meta['state'] = 'cloud_preparing'
-            meta['model'] = 'qianwen-web'
+            meta['model'] = GEMINI_MODEL if engine == 'gemini' else 'qianwen-web'
+            meta['state'] = 'gemini_uploading' if engine == 'gemini' else 'cloud_preparing'
             save_json(job / 'job.json', meta)
             os.environ.setdefault('SSL_CERT_FILE', '/etc/ssl/cert.pem')
             raw_path = job / 'raw-transcript.json'
             raw = json.loads(raw_path.read_text(encoding="utf-8")) if raw_path.exists() else {}
-            if raw.get('model') != 'qianwen-web':
+            if engine == 'gemini':
+                if raw.get('model') != GEMINI_MODEL or not raw.get('segments'):
+                    from gemini_transcribe import transcribe_audio
+
+                    def report_gemini(state):
+                        meta['state'] = state
+                        save_json(job / 'job.json', meta)
+
+                    raw = transcribe_audio(wav, duration, report_gemini)
+                    save_json(raw_path, raw)
+            elif raw.get('model') != 'qianwen-web':
                 from qianwen_browser import export_with_retry
                 raw = export_with_retry(wav, job, meta, save_json)
                 save_json(raw_path, raw)
@@ -230,6 +247,11 @@ def prepare(args):
             build_document(job, raw)
             print(f'Word 已生成：{job}', flush=True)
         except Exception as error:
+            from gemini_transcribe import GeminiError
+            if isinstance(error, GeminiError):
+                meta.update(state='failed', error=str(error))
+                save_json(job / 'job.json', meta)
+                raise
             from qianwen_browser import LoginRequired, upload_failure_message
             message=upload_failure_message(meta.get('state'),str(error))
             if 'Sign in to confirm' in message and '[youtube]' in message:
@@ -458,7 +480,7 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     prep = sub.add_parser('prepare')
     prep.add_argument('url')
-    prep.add_argument('--engine', choices=['qianwen'], default='qianwen')
+    prep.add_argument('--engine', choices=['qianwen', 'gemini'], default='qianwen')
     prep.add_argument('--cookies-browser', choices=['chrome', 'safari', 'firefox', 'edge'])
     export = sub.add_parser('export', help='从已有识别结果生成 Word')
     export.add_argument('job')

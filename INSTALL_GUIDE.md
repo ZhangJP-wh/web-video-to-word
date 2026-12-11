@@ -80,13 +80,13 @@ bash install.sh --start-only --open  # 启动已安装工具并验证；不重�
 ## 工具说明
 
 
-粘贴视频网页链接，工具在 Mac 后台下载音轨，上传到已登录的千问音视频速读，导出完整原文并生成 Word。仅使用千问云端识别，不安装或使用本地语音模型。
+粘贴视频网页链接，工具在本机下载音轨并生成 Word。YouTube 和 X 把音频交给 Gemini 做逐字识别；其他网站上传到已登录的千问。不安装或使用本地语音模型。
 
 ## 使用流程
 
 1. 首次安装后，双击“配置千问登录.command”，在专用窗口登录千问，返回终端按回车。
 2. 双击“启动工具.command”，打开终端给出的本机网页地址。公开安装版默认为 http://127.0.0.1:8767/。
-3. 可点击或拖拽本地音视频文件到上传入口（每次一个，最大6GB），或粘贴 YouTube、哔哩哔哩等视频页面链接，点击橙色“开始生成文稿”。任务添加成功后链接框自动清空，可继续粘贴下一条；提交失败时保留链接。链接输入框关闭浏览器历史自动填充。
+3. 可点击或拖拽本地音视频文件到上传入口（每次一个，最大6GB），或粘贴视频页面链接，点击橙色“开始生成文稿”。YouTube 和 X 会自动改用 Gemini；哔哩哔哩等其他网站，以及本地文件，仍走千问。任务添加成功后链接框自动清空，可继续粘贴下一条；提交失败时保留链接。链接输入框关闭浏览器历史自动填充。
 4. 稍后回来查看文稿，或点击“打开文档所在位置”。任务记录最新的排在最上面。
 
 本地文件与链接共用橙色“开始生成文稿”按钮，选择文件会清空链接，输入链接会取消文件选择。上传仅复制文件，完成后清理工具副本，不删除用户原文件。千问登录、原文、发言人和时间戳设置沿用现有流程。每份 Word 第一行保留原视频网页链接（本地上传则注明来源文件名），按视频标题或本地文件名命名，包含全部识别原文、时间戳和发言人信息。显著提示：
@@ -94,6 +94,16 @@ bash install.sh --start-only --open  # 启动已安装工具并验证；不重�
 > 本文稿内容为语音模型识别结果，需要注意：可能有错别字和识别不准确之处。
 
 所有文稿直接保存在 `~/Downloads/网页音视频转文字稿（由千问提供语音识别支持）/`，不建立任务二级文件夹。完成文档结构和内容完整性检查后，原下载媒体移入废纸篓，临时音轨清理。程序检查不代表人工确认识别准确率。Word 已生成的任务可以另做“快速总结”，见下文；没有配置总结 API 时不会生成总结。
+
+## YouTube 和 X 使用 Gemini
+
+YouTube 和 X 的链接会自动改用 Gemini 做语音识别。YouTube 包括 youtube.com、youtu.be、短视频和嵌入页这些常见链接。X 包括 x.com 和 twitter.com 上常见的视频帖链接。哔哩哔哩、抖音和其他网站，以及在本机选择的音视频文件，仍然走原来的千问流程。
+
+这两类链接都会先在本机下载音视频，抽出音频，再把音频交给 Gemini 的专用转写模型 `gemini-transcribe-1`。这样得到的是完整原文，并带上每段的起止时间。大约 15 分钟以内，文稿还会区分发言人。超过大约 15 分钟时，原文和时间戳仍然完整，发言人可以不再分开。Word 和千问结果用同一种写法：第一行是来源链接，里面有同样的准确性提示、时间戳和识别原文。Word 检查通过之后，下载的媒体才移入废纸篓，临时音频才会删除。
+
+Gemini 失败时，页面直接写出失败原因。工具不会自动改回千问。还没有填写 Gemini 密钥时，YouTube 或 X 的任务会直接失败，并提示到顶部「API接入」填写 Gemini，也不会改走千问。
+
+Gemini 密钥填在顶部「API接入」打开的填写区里，单独一栏，标题是「Gemini 语音识别」。它和上面的「总结 API」（地址、密钥、模型）分开。填写区的位置和开关不变，也不会挪到总结正文下面。密钥框按密码方式遮住。保存后页面只显示「已保存密钥」，不再显示完整密钥。密钥框留空再保存，表示不修改已经保存的密钥。密钥只写在本机的 `gemini-api.local.json`，这个文件已在 `.gitignore` 中，不要提交。也可以设置环境变量 `GEMINI_API_KEY`，它优先于本机文件。
 
 ## 快速总结
 
@@ -103,7 +113,7 @@ Word 已经生成的任务，在“Word 已生成，可以查看”这几个字�
 
 总结写成与该 Word 完全同名的 `.md`，保存在同一个“下载/网页音视频转文字稿（由千问提供语音识别支持）”文件夹。再次点开时，如果这个文件已经有内容，就直接显示它，不再请求总结 API，也不把它当成 API 已经接通。文件不存在，或文件是空的，才会请求 API 并保存。同一页里来回切换时，先马上显示刚才看过的文字，再以文件夹里的文件为准；两边不一致就显示文件。总结详情最下面靠右有“重新总结”。点一下会再次请求 API，成功后覆盖右侧文字和同名 Markdown。这次请求失败时，原来的总结和文件都保留，并在按钮上方显示原因。
 
-总结 API 在顶部“显示任务状态”右边的“API接入”里设置，总结正文里默认不出现填写框。右边收起时点“API接入”，右侧只显示地址、密钥和模型。右边已经在看总结或 Word 时再点，填写区出现在窗口右上角、大标题右边的空白里，总结或 Word 仍留在下面原来的右侧内容区。总结正文和“已保存在 Word 同一文件夹”那一行之间有一根灰线。“重新总结”仍在总结页右下角。填写区已经打开时再点“API接入”，只收起填写区；如果右边只剩填写区，就收起整个右边。点“收起”会关掉总结、Word 和填写区。没有可用 API 时，总结页只提示去点“API接入”，不在正文里放表单。保存后写入本机 `summary-api.local.json`（已在 `.gitignore` 中，不要提交）。密钥框是密码框，保存后页面只显示“已保存密钥”，不再显示完整密钥。密钥框留空表示不修改已经保存的密钥。也可以设置环境变量 `SUMMARY_API_URL`、`SUMMARY_API_KEY`、`SUMMARY_API_MODEL`。环境变量优先于本页保存的值；如果被盖过，总结页会写明哪一项仍以环境变量为准。保存后会自动发一个很短的请求测试 API，不是整篇总结。测试通过，或一次真正请求 API 并成功的总结，填写表单仍留在原地，并同时显示“API连接正常”。只是打开已经保存的 Markdown，不会变成“API连接正常”。测试失败时，填写表单和失败原因一起显示。
+总结 API 在顶部“显示任务状态”右边的“API接入”里设置，总结正文里默认不出现填写框。同一填写区里还有单独的「Gemini 语音识别」，和总结 API 的地址、密钥、模型分开。位置和开关不变，填写区不会出现在总结正文下面。右边收起时点“API接入”，右侧只显示地址、密钥和模型。右边已经在看总结或 Word 时再点，填写区出现在窗口右上角、大标题右边的空白里，总结或 Word 仍留在下面原来的右侧内容区。总结正文和“已保存在 Word 同一文件夹”那一行之间有一根灰线。“重新总结”仍在总结页右下角。填写区已经打开时再点“API接入”，只收起填写区；如果右边只剩填写区，就收起整个右边。点“收起”会关掉总结、Word 和填写区。没有可用 API 时，总结页只提示去点“API接入”，不在正文里放表单。保存后写入本机 `summary-api.local.json`（已在 `.gitignore` 中，不要提交）。密钥框是密码框，保存后页面只显示“已保存密钥”，不再显示完整密钥。密钥框留空表示不修改已经保存的密钥。也可以设置环境变量 `SUMMARY_API_URL`、`SUMMARY_API_KEY`、`SUMMARY_API_MODEL`。环境变量优先于本页保存的值；如果被盖过，总结页会写明哪一项仍以环境变量为准。保存后会自动发一个很短的请求测试 API，不是整篇总结。测试通过，或一次真正请求 API 并成功的总结，填写表单仍留在原地，并同时显示“API连接正常”。只是打开已经保存的 Markdown，不会变成“API连接正常”。测试失败时，填写表单和失败原因一起显示。
 
 默认请求是常见的对话补全格式：POST 到该地址，密钥放在 `Authorization: Bearer`，正文是 `messages`。系统提示词在 `summary_prompt.txt`，要求在尽量不遗漏要点的前提下，用提纲或带序号的段落总结，并且只返回 Markdown。返回内容取 `choices[0].message.content`。如果服务的请求或返回形状不同，只改 `summary_api.py` 里的 `request_summary` 和 `parse_summary`。
 
@@ -123,7 +133,7 @@ Mac 独立窗口需要已经包含窗口加宽的版本。网页会告诉窗口�
 
 ## 运行状态
 
-状态对应实际步骤：下载、提取音频、准备上传音频、连接千问、上传、等待千问结果、导出原文、生成并检查 Word、清理媒体、完成。没有千问内部进度数据时，只显示等待结果，不断言云端正在识别。Word 生成后清理结束或记录清理错误，才显示完成。
+状态对应实际步骤：下载、提取音频、准备上传音频、连接千问、上传、等待千问结果、导出原文、生成并检查 Word、清理媒体、完成。YouTube 和 X 在提取音频之后显示交给 Gemini、等待 Gemini 识别。没有千问内部进度数据时，只显示等待结果，不断言云端正在识别。Word 生成后清理结束或记录清理错误，才显示完成。
 
 ## 故障恢复加固
 
@@ -145,15 +155,15 @@ Mac 独立窗口需要已经包含窗口加宽的版本。网页会告诉窗口�
 
 这是独立开源工具，“由千问提供支持”表示语音识别使用千问网页服务，不表示千问官方出品或合作授权。
 
-音频上传千问服务器。后台浏览器使用自己的本机登录目录，不读取用户日常浏览器 Cookie。千问页面改版、登录验证、服务额度、网络故障可能导致任务暂停。网页免费政策由服务方决定，本项目不保证永久免费或不限量。
+其他网站的音频上传千问服务器。YouTube 和 X 的音频上传 Gemini。后台浏览器使用自己的本机登录目录，不读取用户日常浏览器 Cookie。Gemini 密钥只留在本机，不要放进仓库。千问页面改版、登录验证、服务额度、网络故障可能导致任务暂停。网页免费政策由服务方决定，本项目不保证永久免费或不限量。
 
-当前按千问页面限制处理单文件：最长 6 小时、音频最大 500MB；超过限制会提示失败。默认选择中英文自由说、不翻译、多人讨论，其他语言需要适配。下载能力由 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 决定，不保证支持所有网页，不绕过付费或 DRM，请处理有权使用的媒体。
+当前按千问页面限制处理单文件：最长 6 小时、音频最大 500MB；超过限制会提示失败。上述两条是千问页面的限制。YouTube 和 X 改走 Gemini，不再套用这两条；Gemini 转写大约可到 8 小时，其中发言人区分大约只到 15 分钟。默认选择中英文自由说、不翻译、多人讨论，其他语言需要适配。下载能力由 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 决定，不保证支持所有网页，不绕过付费或 DRM，请处理有权使用的媒体。
 
 ## 安装验收与验证范围
 
 Windows 的 PowerShell 完整入口、Chromium 下载/启动、全部测试、pip check、服务健康检查和重复启动已经通过 [GitHub 自动化验收](https://github.com/ZhangJP-wh/web-video-to-word/actions/runs/37684113530)。runner 预置了 Python/Node，因此 WinGet 缺环境安装、本人登录千问和实体新电脑安装不属于这次自动化验收。
 
-安装入口运行 `test_reader test_app test_qianwen test_task_controls test_install test_runtime_compat test_summary` 全部测试及 pip check。安装器回归覆盖错误架构/Node版本、损坏环境保留与修复、符号链接保护、依赖失败中止、错误服务身份拒绝和正确服务复用。千问单元测试使用模拟结果，不调用用户账号。
+安装入口运行 `test_reader test_app test_qianwen test_task_controls test_install test_runtime_compat test_summary test_gemini` 全部测试及 pip check。安装器回归覆盖错误架构/Node版本、损坏环境保留与修复、符号链接保护、依赖失败中止、错误服务身份拒绝和正确服务复用。千问单元测试使用模拟结果，不调用用户账号。Gemini 相关测试使用模拟响应，不调用真实接口，也不使用真实密钥。
 
 需要验证云端完整流程时，由用户提供获授权的短音频，本人登录后检查千问原文、Word、来源链接、提示、发言人、时间戳及媒体清理。此项涉及用户内容，不属于安装器自动测试。不得把任务记录、个人文稿、音视频、work、.venv、Cookie 或缓存提交仓库。
 
@@ -161,7 +171,7 @@ Windows 的 PowerShell 完整入口、Chromium 下载/启动、全部测试、pi
 
 ## 主要文件
 
-`app.py` 网页服务；`reader.py` 下载与 Word；`qianwen_browser.py` 千问后台浏览器；`summary_api.py` 快速总结接口；`task_controls.py` 删除任务；`install.sh` 统一环境入口；`install.py` 安装和健康验收；`requirements.txt` 依赖；`INSTALL_GUIDE.md` 含完整源码的安装指南。
+`app.py` 网页服务；`reader.py` 下载与 Word；`qianwen_browser.py` 千问后台浏览器；`gemini_transcribe.py` YouTube 和 X 的 Gemini 转写；`summary_api.py` 快速总结接口；`task_controls.py` 删除任务；`install.sh` 统一环境入口；`install.py` 安装和健康验收；`requirements.txt` 依赖；`INSTALL_GUIDE.md` 含完整源码的安装指南。
 
 自包含安装指南由 `tools/build_guides.py` 从公开源码重建，Markdown 和 Word 同步维护。
 
@@ -240,6 +250,7 @@ __pycache__/
 .env.*
 *cookie*
 summary-api.local.json
+gemini-api.local.json
 *.log
 
 .venv.backup-*/
@@ -638,8 +649,7 @@ def open_login():
 
 
 def enqueue(url, engine="qianwen", recovery=False):
-    if engine != "qianwen":
-        raise ValueError("不支持的语音识别方式")
+    """Queue a task. YouTube and X select Gemini from the link; other callers may still pass engine."""
     ident = hashlib.sha256(url.encode()).hexdigest()[:12]
     local = url.startswith('local://') and (WORK/'jobs'/ident/'job.json').is_file()
     if not local and (urlparse(url).scheme not in ('http', 'https') or not urlparse(url).hostname):
@@ -660,8 +670,9 @@ def enqueue(url, engine="qianwen", recovery=False):
             except BlockingIOError:
                 return ident
             (folder/'.deleting').unlink(missing_ok=True)
+            from gemini_transcribe import engine_for
             meta.setdefault('created_at', task_created_at(folder))
-            meta.update(url=url, state='queued', engine=engine)
+            meta.update(url=url, state='queued', engine=engine_for(url, meta.get('source_kind')))
             if recovery:meta['recovery_requested']=True
             meta.pop('error', None)
             save_json(folder / 'job.json', meta)
@@ -756,7 +767,10 @@ def reject_duplicate(url=None, original_name=None):
 def submit_url(url, restart=False):
     with submission_mutex:
         if not restart:reject_duplicate(url=url)
-        return enqueue(url,'qianwen')
+        from gemini_transcribe import engine_for, require_configured
+        if engine_for(url) == 'gemini':
+            require_configured()
+        return enqueue(url)
 
 MEDIA_EXTENSIONS={'.mp4','.mov','.mkv','.webm','.avi','.wmv','.m4v','.flv','.mp3','.wav','.m4a','.aac','.ogg','.flac','.aiff','.wma','.amr','.mpeg','.mpg','.opus'}
 
@@ -836,7 +850,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, get_deletion_queue().results())
         if self.path == '/summary/config':
             from summary_api import describe_config
-            return self.reply(200, describe_config())
+            from gemini_transcribe import describe_config as describe_gemini
+            payload = describe_config()
+            payload.update(describe_gemini())
+            return self.reply(200, payload)
         body_view = re.fullmatch(r'/preview/([0-9a-f]{12})/body', self.path)
         if body_view:
             try:
@@ -902,8 +919,19 @@ class Handler(BaseHTTPRequestHandler):
                 reveal_document(match.group(1))
                 return self.reply(200, {'ok': True})
             if self.path == '/summary/config':
-                from summary_api import SummaryError, probe_summary_api, save_local_config
-                described = save_local_config(data)
+                from summary_api import SummaryError, describe_config, probe_summary_api, save_local_config
+                from gemini_transcribe import save_request_config
+                try:
+                    described = save_local_config(data)
+                except SummaryError as error:
+                    described = describe_config()
+                    described.update(save_request_config(data))
+                    described.update(api_ok=False, error=str(error), api_failed=True)
+                    return self.reply(400, described)
+                described.update(save_request_config(data))
+                if not described.get('configured'):
+                    described['summary_skipped'] = True
+                    return self.reply(200, described)
                 try:
                     probe_summary_api()
                 except SummaryError as error:
@@ -1226,6 +1254,611 @@ class DeletionQueue:
         threading.Thread(target=loop,daemon=True).start()
 ```
 
+### FILE: gemini-api.example.json
+```text
+{
+  "api_key": "",
+  "说明": "复制本文件为 gemini-api.local.json 再填写 api_key。这个密钥只给 YouTube 和 X 的语音识别使用，和总结 API 分开。也可以改用环境变量 GEMINI_API_KEY，环境变量优先于这个文件。不要把填好的 gemini-api.local.json 提交到 Git。"
+}
+```
+
+### FILE: gemini_transcribe.py
+```text
+"""YouTube 和 X 的语音识别。只使用 Gemini 专用转写模型。
+
+gemini-transcribe-1 面向音频文件，verbatim 模式可以返回逐字原文和词级时间戳；
+发言人区分官方限制大约是 15 分钟。普通视频理解模型可能改写或漏句，所以这里不用它，
+也不把网页链接直接交给 Gemini。YouTube 和 X 都先由现有下载流程得到音频，再上传。
+
+密钥只来自环境变量 GEMINI_API_KEY 或本机 gemini-api.local.json。不要把密钥写进代码。
+"""
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parent
+GEMINI_MODEL = 'gemini-transcribe-1'
+DIARIZE_MAX_SECONDS = 15 * 60
+ORIGIN = 'https://generativelanguage.googleapis.com'
+POLL_SECONDS = 2
+_YOUTUBE_HOSTS = ('youtube.com', 'youtu.be', 'youtube-nocookie.com')
+_X_HOSTS = ('x.com', 'twitter.com')
+_PENDING = {'in_progress', 'queued', 'running', 'pending', 'processing', 'requires_action'}
+_FAILED = {'failed', 'cancelled', 'canceled', 'expired', 'incomplete'}
+SPEAKER_METHOD = '发言人由 Gemini 转写模型区分；每段时间是这一段话的起止。'
+NO_SPEAKER_METHOD = '音频超过约 15 分钟，Gemini 不区分发言人；原文和时间戳仍然完整，每段时间是这一段话的起止。'
+
+
+class GeminiError(ValueError):
+    """Shown to the user. Never include the API key."""
+
+    def __init__(self, message):
+        super().__init__(message)
+        self.api_failed = True
+
+
+class GeminiNotConfigured(GeminiError):
+    def __init__(self):
+        super().__init__('YouTube 和 X 需要使用 Gemini。请点击顶部“API接入”，填写 Gemini 密钥后再试。本次不会改用千问。')
+
+
+def _host(url):
+    try:
+        parsed = urlparse(str(url))
+    except ValueError:
+        return ''
+    if parsed.scheme not in ('http', 'https'):
+        return ''
+    return (parsed.hostname or '').lower().rstrip('.')
+
+
+def _matches(host, names):
+    return any(host == name or host.endswith('.' + name) for name in names)
+
+
+def source_site(url):
+    """Return youtube, x, or an empty string. Lookalike hosts stay empty."""
+    host = _host(url)
+    if host and _matches(host, _YOUTUBE_HOSTS):
+        return 'youtube'
+    if host and _matches(host, _X_HOSTS):
+        return 'x'
+    return ''
+
+
+def engine_for(url, source_kind=None):
+    """Local files and every site except YouTube and X stay on Qianwen."""
+    if source_kind == 'local' or str(url).startswith('local://'):
+        return 'qianwen'
+    if source_site(url):
+        return 'gemini'
+    return 'qianwen'
+
+
+def diarize_for(duration):
+    return float(duration) <= DIARIZE_MAX_SECONDS
+
+
+def transcription_mode(duration):
+    mode = {'type': 'verbatim', 'timestamp_granularities': ['word']}
+    if diarize_for(duration):
+        mode['diarization_mode'] = 'speaker'
+    return mode
+
+
+def config_path(environ=None):
+    environ = os.environ if environ is None else environ
+    override = str(environ.get('GEMINI_API_CONFIG') or '').strip()
+    if override:
+        return Path(override)
+    return ROOT / 'gemini-api.local.json'
+
+
+def _read_file_config(file_path):
+    if not file_path.is_file():
+        return {}
+    try:
+        loaded = json.loads(file_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError):
+        raise GeminiError('Gemini 配置文件无法读取，请检查本机的 gemini-api.local.json。本次不会改用千问。') from None
+    if not isinstance(loaded, dict):
+        raise GeminiError('Gemini 配置文件无法读取，请检查本机的 gemini-api.local.json。本次不会改用千问。')
+    return loaded
+
+
+def load_api_key(environ=None, path=None):
+    environ = os.environ if environ is None else environ
+    file_path = config_path(environ) if path is None else Path(path)
+    env_value = str(environ.get('GEMINI_API_KEY') or '').strip()
+    if env_value:
+        return env_value
+    return str(_read_file_config(file_path).get('api_key') or '').strip()
+
+
+def require_configured(environ=None, path=None):
+    key = load_api_key(environ=environ, path=path)
+    if not key:
+        raise GeminiNotConfigured()
+    return key
+
+
+def describe_config(environ=None, path=None):
+    """页面用的状态。不返回密钥本身。"""
+    environ = os.environ if environ is None else environ
+    file_path = config_path(environ) if path is None else Path(path)
+    file_cfg = _read_file_config(file_path)
+    file_key = str(file_cfg.get('api_key') or '').strip()
+    env_key = str(environ.get('GEMINI_API_KEY') or '').strip()
+    if env_key:
+        key_from = 'env'
+    elif file_key:
+        key_from = 'file'
+    else:
+        key_from = 'none'
+    notice = ''
+    if key_from == 'env':
+        notice = 'Gemini 密钥当前以环境变量 GEMINI_API_KEY 为准，本页保存的密钥暂不生效。去掉该环境变量后，才会改用这里保存的密钥。'
+    return {
+        'has_gemini_key': bool(file_key),
+        'gemini_configured': bool(env_key or file_key),
+        'gemini_key_from': key_from,
+        'gemini_notice': notice,
+    }
+
+
+def save_local_config(fields, environ=None, path=None):
+    """写入本机配置。空密钥表示不改已保存的密钥。"""
+    environ = os.environ if environ is None else environ
+    file_path = config_path(environ) if path is None else Path(path)
+    existing = _read_file_config(file_path)
+    typed_key = fields.get('api_key')
+    if isinstance(typed_key, str) and typed_key.strip():
+        stored_key = typed_key.strip()
+    else:
+        stored_key = str(existing.get('api_key') or '')
+    if not file_path.exists() and not stored_key:
+        return describe_config(environ=environ, path=file_path)
+    data = {
+        'api_key': stored_key,
+        '说明': '本文件由 API接入页保存，已在 .gitignore 中，不要提交到 Git。环境变量 GEMINI_API_KEY 优先于这里的值。',
+    }
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = file_path.with_name(file_path.name + '.tmp')
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    temporary.replace(file_path)
+    try:
+        file_path.chmod(0o600)
+    except OSError:
+        pass
+    described = describe_config(environ=environ, path=file_path)
+    described['gemini_saved'] = True
+    return described
+
+
+def save_request_config(fields, environ=None, path=None):
+    """页面同时提交总结配置时，只在带了 Gemini 字段时改 Gemini 密钥。"""
+    if not isinstance(fields, dict) or 'gemini_api_key' not in fields:
+        return describe_config(environ=environ, path=path)
+    return save_local_config({'api_key': fields.get('gemini_api_key')}, environ=environ, path=path)
+
+
+def _cjk(char):
+    code = ord(char)
+    return (0x3400 <= code <= 0x9FFF) or (0x3000 <= code <= 0x303F) or (0xFF00 <= code <= 0xFFEF)
+
+
+def join_words(parts):
+    text = ''
+    for part in parts:
+        if not part:
+            continue
+        if not text:
+            text = part
+            continue
+        previous, nxt = text[-1], part[0]
+        if (previous.isspace() or nxt.isspace() or _cjk(previous) or _cjk(nxt)
+                or nxt in '，。！？、；：,.!?;:)]}）】》”’' or previous in '([（【《“‘'):
+            text += part
+        else:
+            text += ' ' + part
+    return text.strip()
+
+
+def parse_offset(value):
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, dict):
+        return float(value.get('seconds') or 0) + float(value.get('nanos') or 0) / 1_000_000_000
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.endswith('ms'):
+        return float(text[:-2]) / 1000
+    if text.endswith('s'):
+        text = text[:-1]
+    return float(text)
+
+
+def _speaker_label(raw, mapping):
+    if raw not in mapping:
+        mapping[raw] = f'发言人{len(mapping) + 1}'
+    return mapping[raw]
+
+
+def segments_from_words(words, require_speakers):
+    """Group word annotations into the same start/end blocks the Word export already uses."""
+    segments = []
+    current = None
+    mapping = {}
+    for word in words:
+        if not isinstance(word, dict):
+            continue
+        piece = str(word.get('text') or word.get('word') or '').strip()
+        if not piece:
+            continue
+        try:
+            start = parse_offset(word.get('start_offset'))
+            end = parse_offset(word.get('end_offset'))
+        except (TypeError, ValueError):
+            start = end = None
+        if start is None or end is None:
+            raise GeminiError('Gemini 没有返回完整时间戳，无法生成带时间戳的文稿。本次不会改用千问。')
+        start = max(0.0, float(start))
+        end = max(start, float(end))
+        raw_speaker = str(word.get('speaker') or word.get('speaker_label') or '').strip()
+        if require_speakers and not raw_speaker:
+            raise GeminiError('Gemini 没有返回发言人。大约 15 分钟以内的文稿需要区分发言人。本次不会改用千问。')
+        speaker = _speaker_label(raw_speaker, mapping) if raw_speaker else ''
+        split = current is None or speaker != current['speaker'] or start - current['end'] >= 1
+        if not split and current is not None:
+            built = join_words(current['words'])
+            split = len(built) >= 160 and built[-1:] in '。！？!?…'
+        if split:
+            current = {'start': start, 'end': end, 'speaker': speaker, 'words': [piece]}
+            segments.append(current)
+        else:
+            current['end'] = end
+            current['words'].append(piece)
+    for segment in segments:
+        segment['text'] = join_words(segment.pop('words'))
+    segments = [segment for segment in segments if segment['text']]
+    if not segments:
+        raise GeminiError('Gemini 没有返回识别原文。本次不会改用千问。')
+    if require_speakers and any(not segment['speaker'] for segment in segments):
+        raise GeminiError('Gemini 没有返回发言人。大约 15 分钟以内的文稿需要区分发言人。本次不会改用千问。')
+    return segments
+
+
+def _iter_steps(payload):
+    if isinstance(payload.get('steps'), list):
+        yield from payload['steps']
+    interaction = payload.get('interaction')
+    if isinstance(interaction, dict) and isinstance(interaction.get('steps'), list):
+        yield from interaction['steps']
+
+
+def extract_words(payload):
+    words = []
+    texts = []
+    for step in _iter_steps(payload):
+        if not isinstance(step, dict):
+            continue
+        for content in step.get('content') or []:
+            if not isinstance(content, dict):
+                continue
+            if content.get('text'):
+                texts.append(str(content['text']))
+            for annotation in content.get('annotations') or []:
+                if isinstance(annotation, dict) and annotation.get('type') == 'word_info':
+                    words.append(annotation)
+    output = str(payload.get('output_text') or '').strip()
+    if not output and texts:
+        output = texts[0].strip()
+    return words, output
+
+
+def transcript_from_payload(payload, duration):
+    words, output = extract_words(payload)
+    require_speakers = diarize_for(duration)
+    segments = segments_from_words(words, require_speakers)
+    languages = []
+    for word in words:
+        code = str(word.get('language_code') or '').strip()
+        if code and code not in languages:
+            languages.append(code)
+    if require_speakers:
+        method = SPEAKER_METHOD
+    elif any(segment.get('speaker') for segment in segments):
+        method = '音频超过约 15 分钟，仍保留 Gemini 返回的发言人；原文和时间戳完整，每段时间是这一段话的起止。'
+    else:
+        method = NO_SPEAKER_METHOD
+    return {
+        'model': GEMINI_MODEL,
+        'language': '、'.join(languages) if languages else '自动检测',
+        'segments': segments,
+        'text': output or '\n'.join(segment['text'] for segment in segments),
+        'speaker_method': method,
+        'diarized': require_speakers,
+    }
+
+
+class _RejectRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise GeminiError('Gemini 返回了意外的跳转。本次不会改用千问。')
+
+
+def _opener():
+    from summary_api import https_context
+    return urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=https_context()),
+        _RejectRedirect,
+        urllib.request.ProxyHandler({}),
+    )
+
+
+def _key_headers(url, key):
+    host = (urlparse(url).hostname or '').lower()
+    origin_host = (urlparse(ORIGIN).hostname or '').lower()
+    if host == origin_host or host == 'generativelanguage.googleapis.com' or host.endswith('.generativelanguage.googleapis.com'):
+        return {'x-goog-api-key': key}
+    return {}
+
+
+def _request(method, url, key, data=None, headers=None, timeout=120):
+    from summary_api import _certificate_failure
+    merged = {'User-Agent': 'web-video-to-word-gemini'}
+    merged.update(_key_headers(url, key))
+    if headers:
+        merged.update(headers)
+    request = urllib.request.Request(url, data=data, headers=merged, method=method)
+    try:
+        with _opener().open(request, timeout=timeout) as response:
+            return response.status, {name.lower(): value for name, value in response.headers.items()}, response.read()
+    except GeminiError:
+        raise
+    except urllib.error.HTTPError as error:
+        body = error.read()
+        return error.code, {name.lower(): value for name, value in error.headers.items()}, body
+    except urllib.error.URLError as error:
+        if _certificate_failure(error):
+            raise GeminiError('无法验证 Gemini 的 HTTPS 证书。请检查网络没有拦截 HTTPS。本次不会改用千问。') from None
+        raise GeminiError('无法连接 Gemini。请检查网络。本次不会改用千问。') from None
+    except TimeoutError:
+        raise GeminiError('Gemini 语音识别超时。本次不会改用千问。') from None
+
+
+def _ensure_ok(status, action):
+    if 200 <= status < 300:
+        return
+    if status in (401, 403):
+        raise GeminiError(f'Gemini 语音识别失败（HTTP {status}）。请点击顶部“API接入”检查 Gemini 密钥。本次不会改用千问。')
+    raise GeminiError(f'{action}失败（HTTP {status}）。本次不会改用千问。')
+
+
+def _json_body(body):
+    if not body:
+        return {}
+    try:
+        data = json.loads(body.decode('utf-8'))
+    except (UnicodeError, json.JSONDecodeError):
+        raise GeminiError('Gemini 返回了无法读取的内容。本次不会改用千问。') from None
+    if not isinstance(data, dict):
+        raise GeminiError('Gemini 返回了无法读取的内容。本次不会改用千问。')
+    return data
+
+
+def _file_record(payload):
+    record = payload.get('file') if isinstance(payload.get('file'), dict) else payload
+    return record if isinstance(record, dict) else {}
+
+
+def _header(headers, name):
+    return str(headers.get(name.lower()) or '').strip()
+
+
+def _stream_upload(url, key, path, timeout):
+    import http.client
+    from summary_api import https_context
+    parsed = urlparse(url)
+    if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+        raise GeminiError('Gemini 上传地址无效。本次不会改用千问。')
+    port = parsed.port or (443 if parsed.scheme == 'https' else 80)
+    connection = None
+    try:
+        if parsed.scheme == 'https':
+            connection = http.client.HTTPSConnection(parsed.hostname, port, timeout=timeout, context=https_context())
+        else:
+            connection = http.client.HTTPConnection(parsed.hostname, port, timeout=timeout)
+        target = parsed.path or '/'
+        if parsed.query:
+            target += '?' + parsed.query
+        size = path.stat().st_size
+        headers = {
+            'Content-Type': 'audio/wav',
+            'Content-Length': str(size),
+            'X-Goog-Upload-Command': 'upload, finalize',
+            'X-Goog-Upload-Offset': '0',
+            'User-Agent': 'web-video-to-word-gemini',
+        }
+        headers.update(_key_headers(url, key))
+        connection.putrequest('POST', target)
+        for name, value in headers.items():
+            connection.putheader(name, value)
+        connection.endheaders()
+        with path.open('rb') as handle:
+            while True:
+                chunk = handle.read(1024 * 1024)
+                if not chunk:
+                    break
+                connection.send(chunk)
+        response = connection.getresponse()
+        status = response.status
+        body = response.read()
+    except GeminiError:
+        raise
+    except TimeoutError:
+        raise GeminiError('Gemini 语音识别超时。本次不会改用千问。') from None
+    except OSError:
+        raise GeminiError('无法连接 Gemini。请检查网络。本次不会改用千问。') from None
+    finally:
+        if connection is not None:
+            connection.close()
+    _ensure_ok(status, '把音频交给 Gemini')
+    return _file_record(_json_body(body))
+
+
+def _wait_active(name, key):
+    deadline = time.monotonic() + 180
+    while True:
+        status, _headers, body = _request('GET', ORIGIN + '/v1beta/' + name.lstrip('/'), key, timeout=60)
+        _ensure_ok(status, 'Gemini 查询音频')
+        record = _file_record(_json_body(body))
+        state = str(record.get('state') or 'ACTIVE').upper()
+        if state == 'ACTIVE':
+            return record
+        if state == 'FAILED':
+            raise GeminiError('Gemini 没有接受这段音频。本次不会改用千问。')
+        if time.monotonic() > deadline:
+            raise GeminiError('Gemini 准备音频超时。本次不会改用千问。')
+        time.sleep(POLL_SECONDS)
+
+
+def upload_audio(path, key):
+    path = Path(path)
+    size = path.stat().st_size
+    if size <= 0:
+        raise GeminiError('音频是空的，没有交给 Gemini。本次不会改用千问。')
+    record = None
+    try:
+        start = json.dumps({'file': {'display_name': 'transcription-audio'}}).encode()
+        status, headers, _body = _request(
+            'POST', ORIGIN + '/upload/v1beta/files', key, data=start, timeout=120,
+            headers={
+                'Content-Type': 'application/json',
+                'X-Goog-Upload-Protocol': 'resumable',
+                'X-Goog-Upload-Command': 'start',
+                'X-Goog-Upload-Header-Content-Length': str(size),
+                'X-Goog-Upload-Header-Content-Type': 'audio/wav',
+            })
+        _ensure_ok(status, '把音频交给 Gemini')
+        upload_url = _header(headers, 'x-goog-upload-url')
+        if not upload_url:
+            raise GeminiError('Gemini 没有返回上传地址。本次不会改用千问。')
+        record = _stream_upload(upload_url, key, path, timeout=max(180, int(size / 200_000) + 60))
+        state = str(record.get('state') or 'ACTIVE').upper()
+        if state == 'FAILED':
+            raise GeminiError('Gemini 没有接受这段音频。本次不会改用千问。')
+        if state != 'ACTIVE':
+            if not record.get('name'):
+                raise GeminiError('Gemini 没有返回音频编号。本次不会改用千问。')
+            refreshed = _wait_active(record['name'], key)
+            refreshed.setdefault('name', record.get('name'))
+            refreshed.setdefault('uri', record.get('uri'))
+            refreshed.setdefault('mimeType', record.get('mimeType') or 'audio/wav')
+            record = refreshed
+        if not record.get('uri'):
+            raise GeminiError('Gemini 没有返回音频地址。本次不会改用千问。')
+        return record
+    except Exception:
+        _delete_file(record, key)
+        raise
+
+
+def _interaction_status(payload):
+    status = payload.get('status')
+    if not status and isinstance(payload.get('interaction'), dict):
+        status = payload['interaction'].get('status')
+    return str(status or '').lower()
+
+
+def _interaction_id(payload):
+    ident = payload.get('id')
+    if not ident and isinstance(payload.get('interaction'), dict):
+        ident = payload['interaction'].get('id')
+    return str(ident or '').strip()
+
+
+def _interaction_url(ident):
+    if ident.startswith('http://') or ident.startswith('https://'):
+        return ident
+    ident = ident.removeprefix('/')
+    if ident.startswith('v1beta/'):
+        return ORIGIN + '/' + ident
+    if not ident.startswith('interactions/'):
+        ident = 'interactions/' + ident
+    return ORIGIN + '/v1beta/' + ident
+
+
+def _delete_file(record, key):
+    name = str((record or {}).get('name') or '').strip()
+    if not name:
+        return
+    try:
+        _request('DELETE', ORIGIN + '/v1beta/' + name.lstrip('/'), key, timeout=60)
+    except (GeminiError, OSError, TimeoutError):
+        return
+
+
+def create_and_wait(uploaded, duration, key):
+    mode = transcription_mode(duration)
+    payload = {
+        'model': GEMINI_MODEL,
+        'background': True,
+        'input': [{
+            'type': 'audio',
+            'uri': uploaded['uri'],
+            'mime_type': uploaded.get('mimeType') or uploaded.get('mime_type') or 'audio/wav',
+        }],
+        'generation_config': {'transcription_config': {'mode': mode}},
+    }
+    status, _headers, body = _request(
+        'POST', ORIGIN + '/v1beta/interactions', key,
+        data=json.dumps(payload).encode(),
+        headers={'Content-Type': 'application/json', 'Accept': 'application/json'},
+        timeout=180)
+    _ensure_ok(status, 'Gemini 语音识别')
+    result = _json_body(body)
+    deadline = time.monotonic() + min(6 * 3600, max(20 * 60, float(duration) * 2))
+    while _interaction_status(result) in _PENDING:
+        if time.monotonic() > deadline:
+            raise GeminiError('Gemini 语音识别超时。本次不会改用千问。')
+        ident = _interaction_id(result)
+        if not ident:
+            raise GeminiError('Gemini 没有返回识别任务编号。本次不会改用千问。')
+        time.sleep(POLL_SECONDS)
+        status, _headers, body = _request('GET', _interaction_url(ident), key, timeout=60)
+        _ensure_ok(status, 'Gemini 语音识别')
+        result = _json_body(body)
+    state = _interaction_status(result)
+    if state in _FAILED:
+        raise GeminiError('Gemini 语音识别失败。本次不会改用千问。')
+    return result
+
+
+def transcribe_audio(path, duration, progress=None, environ=None):
+    """Upload one audio file and return Qianwen-shaped segments. Never calls Qianwen."""
+    key = require_configured(environ=environ)
+    duration = float(duration)
+    if duration <= 0:
+        raise GeminiError('音频时长无效，没有交给 Gemini。本次不会改用千问。')
+    if progress:
+        progress('gemini_uploading')
+    uploaded = upload_audio(Path(path), key)
+    try:
+        if progress:
+            progress('gemini_transcribing')
+        payload = create_and_wait(uploaded, duration, key)
+        return transcript_from_payload(payload, duration)
+    finally:
+        _delete_file(uploaded, key)
+```
+
 ### FILE: index.html
 ```text
 <!doctype html>
@@ -1241,7 +1874,7 @@ body{font:16px/1.7 -apple-system,BlinkMacSystemFont,sans-serif;color:#24322d;bac
 #url::placeholder{color:#757575;opacity:1}#upload-zone{background:#fff;color:#757575;font:inherit;text-align:center;border:1px dashed #c6d1ca;border-radius:8px;padding:12px 14px;cursor:pointer;flex-basis:100%;box-sizing:border-box}#file-name{display:block;font-size:14px;color:#000}#form input[type=url]{order:0}#form button{order:1}#upload-zone{order:2}#qianwen-login{background:#004B93;border-color:#004B93}#qianwen-login:hover{background:#003B75}#form button{background:#D65A00;border-color:#D65A00}#form button:hover{background:#B94D00}.retry-task{background:#FFD54F;border-color:#FFD54F;color:#24322d}.retry-task:hover{background:#FFC928;border-color:#FFC928}#runtime-show,#api-access{background:#169bb4;border-color:#169bb4}#runtime-show:hover,#api-access:hover{background:#127e93}#runtime-dialog{width:min(850px,90vw);max-height:85vh;border:1px solid #c6d1ca;border-radius:12px;overflow:auto}#runtime-dialog img{max-width:100%;border:1px solid #ddd}#runtime-dialog::backdrop{background:#0005}.tool-logo{width:122px;height:122px;object-fit:contain;flex:none;margin-right:16px;transform:translate(-6.67px,-3px);transform-origin:top left}h1{display:flex;align-items:flex-start;line-height:1;margin-bottom:16px}.tool-title{color:#287FB8;font-size:58px;line-height:1;font-weight:inherit;min-width:0}.tool-title-main,.tool-title-support{display:block}.tool-title-support{font-size:39px;margin-top:8px;margin-left:-.58em}@media(max-width:800px){.tool-title{font-size:clamp(20px,5.5vw,58px)}.tool-title-support{font-size:.6724em;margin-top:.1333em}.tool-logo{width:2.1034em;height:2.1034em}h1{font-size:clamp(20px,5.5vw,58px)}}.title-actions{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px}.title-actions button{font-size:14px;padding:6px 10px;font-weight:normal}article{margin-right:24px}article h2{line-height:1.3;margin-top:10px;margin-bottom:8px}article>p:not(.actions){line-height:1.35;margin-top:8px;margin-bottom:8px}@media(max-width:600px){article{margin-right:0}}article .action{background:#16A34A;border-color:#16A34A;color:#fff}article .action:hover{background:#15803D;border-color:#15803D}
 .status-line{display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap}.quick-summary{margin:0;background:#1593D4;border-color:#1593D4;color:#fff;padding:6px 14px;white-space:nowrap}.quick-summary:hover{background:#0E7EB8;border-color:#0E7EB8}.quick-summary.done{background:#16A34A;border-color:#16A34A}.quick-summary.done:hover{background:#15803D;border-color:#15803D}.quick-summary.pending{background:#5B7C99;border-color:#5B7C99}.quick-summary.pending:hover{background:#4A6A86;border-color:#4A6A86}
 #workspace{display:flex;align-items:flex-start;width:100%}#tool{width:100%;min-width:0}#summary-pane[hidden]{display:none}body.summary-open{max-width:none}body.summary-open #workspace{width:100%;gap:32px;align-items:stretch}body.summary-open #tool,body.summary-open #summary-pane{flex:1 1 0;width:0;min-width:0;max-width:none}body.summary-open article{margin-right:0}#summary-pane{position:relative}#summary-tools[hidden]{display:none}
-.summary-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px;flex:none}.summary-head h2{margin:0;font-size:25px;line-height:1.3;color:#1593D4}#summary-collapse{font-size:16px}.summary-task{margin:0 0 8px;font-weight:bold;flex:none}.summary-card{position:relative;width:100%;box-sizing:border-box;overflow:visible;background:#fff;border:1px solid #e0e7e1;border-radius:12px;padding:16px 18px;font-size:18px}.summary-body{overflow:visible;line-height:1.65}.summary-body.pending{color:#62736b}.summary-body.error{color:#a52222;font-weight:bold}.summary-saved{flex:none;margin:0}#summary-result{display:flow-root}#summary-tools{margin-top:16px;padding-top:14px;border-top:1px solid #c6d1ca}.summary-body h1{font-size:27px;line-height:1.35;margin:8px 0}.summary-body h2{font-size:23px;line-height:1.35;margin:16px 0 8px}.summary-body h3{font-size:19px;line-height:1.35;margin:14px 0 6px}.summary-body p{margin:8px 0;overflow-wrap:anywhere}.summary-body ol,.summary-body ul{margin:8px 0;padding-left:1.4em}.summary-body li{margin:4px 0}.summary-body code,.summary-body pre{background:#eef3f0;border-radius:6px}.summary-body code{padding:0 4px}.summary-body pre{padding:12px;overflow:auto}.summary-saved{color:#176538}#summary-pane{display:flex;flex-direction:column}#summary-api-panel{position:absolute;top:0;left:0;right:0;z-index:2;box-sizing:border-box;margin:0;background:#fff;border:1px solid #e0e7e1;border-radius:12px;padding:16px 18px}#summary-api-panel[hidden],#summary-tools[hidden],#summary-result[hidden],#summary-task[hidden],#summary-card[hidden]{display:none}#summary-api-form{margin:0;padding-top:0;border-top:none}#summary-api-form[hidden]{display:none}#summary-api-form p{margin:4px 0}#summary-api-form label{display:block;margin:4px 0 2px}#summary-api-form input{width:100%;box-sizing:border-box;padding:4px 8px}#summary-api-form button{background:#1593D4;border-color:#1593D4;color:#fff;padding:6px 14px}#summary-api-status{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:14px;color:#176538}#summary-api-status[hidden]{display:none}#summary-api-key-state{color:#176538}#summary-api-note{color:#8b4520}#summary-result.pending{color:#62736b}#summary-result.error{color:#a52222;font-weight:bold}#summary-again-error{margin:8px 0 0;color:#a52222;font-weight:bold;font-size:16px}#summary-again-error:empty{display:none}.summary-actions{display:flex;justify-content:flex-end;margin:12px 0 0}#summary-again{background:#1593D4;border-color:#1593D4;color:#fff;padding:6px 14px;font-size:16px}#summary-again:hover{background:#0E7EB8;border-color:#0E7EB8}#summary-again:disabled{opacity:.7;cursor:default}</style>
+.summary-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px;flex:none}.summary-head h2{margin:0;font-size:25px;line-height:1.3;color:#1593D4}#summary-collapse{font-size:16px}.summary-task{margin:0 0 8px;font-weight:bold;flex:none}.summary-card{position:relative;width:100%;box-sizing:border-box;overflow:visible;background:#fff;border:1px solid #e0e7e1;border-radius:12px;padding:16px 18px;font-size:18px}.summary-body{overflow:visible;line-height:1.65}.summary-body.pending{color:#62736b}.summary-body.error{color:#a52222;font-weight:bold}.summary-saved{flex:none;margin:0}#summary-result{display:flow-root}#summary-tools{margin-top:16px;padding-top:14px;border-top:1px solid #c6d1ca}.summary-body h1{font-size:27px;line-height:1.35;margin:8px 0}.summary-body h2{font-size:23px;line-height:1.35;margin:16px 0 8px}.summary-body h3{font-size:19px;line-height:1.35;margin:14px 0 6px}.summary-body p{margin:8px 0;overflow-wrap:anywhere}.summary-body ol,.summary-body ul{margin:8px 0;padding-left:1.4em}.summary-body li{margin:4px 0}.summary-body code,.summary-body pre{background:#eef3f0;border-radius:6px}.summary-body code{padding:0 4px}.summary-body pre{padding:12px;overflow:auto}.summary-saved{color:#176538}#summary-pane{display:flex;flex-direction:column}#summary-api-panel{position:absolute;top:0;left:0;right:0;z-index:2;box-sizing:border-box;margin:0;background:#fff;border:1px solid #e0e7e1;border-radius:12px;padding:16px 18px}#summary-api-panel[hidden],#summary-tools[hidden],#summary-result[hidden],#summary-task[hidden],#summary-card[hidden]{display:none}#summary-api-form{display:flex;flex-direction:column;align-items:stretch;margin:0;padding-top:0;border-top:none}#summary-api-form[hidden]{display:none}#summary-api-form p{margin:4px 0}#summary-api-form label{display:block;margin:4px 0 2px}#summary-api-form input{width:100%;box-sizing:border-box;padding:4px 8px}#summary-api-form button{align-self:flex-start;background:#1593D4;border-color:#1593D4;color:#fff;padding:6px 14px}#summary-api-status{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:14px;color:#176538}#summary-api-status[hidden]{display:none}#summary-api-key-state,#gemini-api-key-state{color:#176538}#summary-api-form .api-group{font-weight:bold;margin:12px 0 4px}#summary-api-form .api-group:first-child{margin-top:0}#summary-api-form .api-hint{color:#62736b;font-size:14px;margin:0 0 4px}#summary-api-note{color:#8b4520}#summary-result.pending{color:#62736b}#summary-result.error{color:#a52222;font-weight:bold}#summary-again-error{margin:8px 0 0;color:#a52222;font-weight:bold;font-size:16px}#summary-again-error:empty{display:none}.summary-actions{display:flex;justify-content:flex-end;margin:12px 0 0}#summary-again{background:#1593D4;border-color:#1593D4;color:#fff;padding:6px 14px;font-size:16px}#summary-again:hover{background:#0E7EB8;border-color:#0E7EB8}#summary-again:disabled{opacity:.7;cursor:default}</style>
 <div id="workspace"><div id="tool">
 <h1><img class="tool-logo" src="/icons/app-icon.svg" alt="工具Logo"><span class="tool-title"><span class="tool-title-main">网页音视频转文字稿</span><span class="tool-title-support">（由千问提供语音识别支持）</span></span></h1>
 <div class="title-actions"><button type="button" id="qianwen-login">正在验证登录</button> <button type="button" id="runtime-show">显示任务状态</button> <button type="button" id="api-access">API接入</button></div>
@@ -1253,7 +1886,7 @@ body{font:16px/1.7 -apple-system,BlinkMacSystemFont,sans-serif;color:#24322d;bac
 <div id="jobs"></div>
 <dialog id="runtime-dialog"><button id="runtime-close" type="button">关闭状态窗口</button><h2>后台任务状态</h2><p>关闭此窗口只隐藏显示，不会停止后台任务。页面截图每几秒更新。</p><div id="runtime-content"></div></dialog>
 </div>
-<aside id="summary-pane" hidden aria-label="快速总结"><div id="summary-api-panel" hidden><p id="summary-api-status" hidden><span>API连接正常</span></p><form id="summary-api-form" autocomplete="off"><p>填写总结 API</p><label>地址<input id="summary-api-url" name="summary-api-url" type="url" autocomplete="off" placeholder="https://你的服务/v1/chat/completions"></label><label>密钥<input id="summary-api-key" name="summary-api-key" type="password" autocomplete="new-password" placeholder="没有密钥可留空"></label><p id="summary-api-key-state"></p><label>模型<input id="summary-api-model" name="summary-api-model" type="text" autocomplete="off" placeholder="可选"></label><button type="submit">保存</button><p id="summary-api-note"></p></form></div><div class="summary-card" id="summary-card"><div class="summary-head"><h2 id="summary-heading">快速总结</h2><button type="button" id="summary-collapse" class="secondary">收起</button></div><p id="summary-task" class="summary-task"></p><div id="summary-body" class="summary-body"><div id="summary-result"></div><div id="summary-tools"><p id="summary-saved" class="summary-saved"></p><p id="summary-again-error"></p><p class="summary-actions"><button type="button" id="summary-again">重新总结</button></p></div></div></div></aside>
+<aside id="summary-pane" hidden aria-label="快速总结"><div id="summary-api-panel" hidden><p id="summary-api-status" hidden><span>API连接正常</span></p><form id="summary-api-form" autocomplete="off"><p class="api-group">总结 API</p><label>地址<input id="summary-api-url" name="summary-api-url" type="url" autocomplete="off" placeholder="https://你的服务/v1/chat/completions"></label><label>总结密钥<input id="summary-api-key" name="summary-api-key" type="password" autocomplete="new-password" placeholder="没有密钥可留空"></label><p id="summary-api-key-state"></p><label>模型<input id="summary-api-model" name="summary-api-model" type="text" autocomplete="off" placeholder="可选"></label><p class="api-group">Gemini 语音识别</p><p class="api-hint">YouTube 和 X 使用这一栏。其他网站和本地文件仍走千问。</p><label>Gemini 密钥<input id="gemini-api-key" name="gemini-api-key" type="password" autocomplete="new-password" placeholder="留空表示不修改已保存的密钥"></label><p id="gemini-api-key-state"></p><button type="submit">保存</button><p id="summary-api-note"></p></form></div><div class="summary-card" id="summary-card"><div class="summary-head"><h2 id="summary-heading">快速总结</h2><button type="button" id="summary-collapse" class="secondary">收起</button></div><p id="summary-task" class="summary-task"></p><div id="summary-body" class="summary-body"><div id="summary-result"></div><div id="summary-tools"><p id="summary-saved" class="summary-saved"></p><p id="summary-again-error"></p><p class="summary-actions"><button type="button" id="summary-again">重新总结</button></p></div></div></div></aside>
 </div>
 <script>
 
@@ -1263,7 +1896,7 @@ document.querySelector('#runtime-close').onclick=()=>statusDialog.close();
 document.querySelector('#runtime-show').onclick=()=>{statusDialog.showModal();refreshRuntime()};
 async function refreshRuntime(){if(!statusDialog.open)return;let host=document.querySelector('#runtime-content');try{let response=await fetch('/runtime/status');if(!response.ok)throw Error('状态功能需要加载本次更新');let data=await response.json();host.replaceChildren();function row(text){let p=document.createElement('p');p.textContent=text;host.append(p)}row(data.browser);row('登录：'+(data.login.error||data.login.check_error||({valid:'已验证登录',required:'需要登录',unknown:'尚未确认'}[data.login.status]||'尚未确认')));for(let task of data.tasks){row(task.title+'：'+(stages[task.state]||task.state)+(task.error?'；'+task.error:'')+'；记录更新于 '+task.seconds_since_record_update+' 秒前'+(task.uploaded?'；已确认上传':''))}for(let page of data.pages){row('实际千问页面：'+(page.title||page.url));let img=document.createElement('img');img.alt='正在运行的千问页面截图';img.src='/runtime/page/'+page.index+'?at='+data.at;host.append(img)}if(!data.pages.length)row('当前暂无共享浏览器页面截图；旧任务还未接入共享浏览器时无法显示其实时页面。')}catch(e){host.textContent=e.message}}
 setInterval(refreshRuntime,3000);
-const stages={youtube_verifying:'等待YouTube人工验证：请在弹出的窗口完成登录或验证，完成后关闭窗口，工具自动重试',queued:'排队中',downloading:'正在下载',downloaded:'下载完成',diarizing:'正在准备千问识别',transcribing:'正在准备千问识别',cloud_preparing:'正在准备上传音频',cloud_transcribing:'等待千问处理结果或加载文稿页面',extracting_audio:'正在提取音频',cloud_connecting:'正在连接千问并检查登录',cloud_uploading:'正在向千问上传音频',cloud_confirming_upload:'等待千问页面确认上传记录（尚未确认成功）',retry_waiting:'页面加载超时，稍后自动重试',generating_document:'正在生成并检查 Word 文稿',cleaning:'Word 已生成，正在清理原音视频和临时文件',cloud_exporting:'正在导出千问原文 Word',completed:'Word 已生成，可以查看',login_required:'需要重新登录千问',failed:'处理失败，进度已保留'};
+const stages={youtube_verifying:'等待YouTube人工验证：请在弹出的窗口完成登录或验证，完成后关闭窗口，工具自动重试',queued:'排队中',downloading:'正在下载',downloaded:'下载完成',diarizing:'正在准备千问识别',transcribing:'正在准备千问识别',cloud_preparing:'正在准备上传音频',cloud_transcribing:'等待千问处理结果或加载文稿页面',extracting_audio:'正在提取音频',gemini_uploading:'正在把音频交给 Gemini',gemini_transcribing:'正在等待 Gemini 语音识别',cloud_connecting:'正在连接千问并检查登录',cloud_uploading:'正在向千问上传音频',cloud_confirming_upload:'等待千问页面确认上传记录（尚未确认成功）',retry_waiting:'页面加载超时，稍后自动重试',generating_document:'正在生成并检查 Word 文稿',cleaning:'Word 已生成，正在清理原音视频和临时文件',cloud_exporting:'正在导出千问原文 Word',completed:'Word 已生成，可以查看',login_required:'需要重新登录千问',failed:'处理失败，进度已保留'};
 const msg=document.querySelector('#message');
 let deleteNoticeTimer;
 function renderDeletionResult(target,result){target.replaceChildren();let heading=document.createElement('div');heading.textContent=result.status==='success'?'删除成功':result.status==='pending'?'正在同步删除…':'删除失败';heading.style.color=result.status==='success'?'#176538':result.status==='pending'?'#8b4520':'#a52222';target.append(heading);if(result.elements){for(let element of result.elements){let row=document.createElement('div');row.textContent=element.label+'：'+element.detail;row.style.color=(element.status==='success'||(!element.status&&/^(删除成功|无需删除|未找到对应千问记录)/.test(element.detail)))?'#176538':element.status==='pending'?'#8b4520':'#a52222';target.append(row)}}else{let row=document.createElement('div');row.textContent=result.message;row.style.color=result.status==='success'?'#176538':'#a52222';target.append(row)}}
@@ -1306,7 +1939,7 @@ function toolWindowBridge(){return window.webkit&&window.webkit.messageHandlers&
 function expandSummaryWindow(){if(summaryBaseWidth==null)summaryBaseWidth=window.outerWidth||1100;const extra=summaryExtraFor(summaryBaseWidth);const bridge=toolWindowBridge();if(bridge){bridge.postMessage({action:'expand',extra:extra});return}const before=window.outerWidth;const target=summaryBaseWidth+extra;try{window.resizeTo(target,window.outerHeight)}catch(e){}if(Math.abs(window.outerWidth-before)<8){try{window.resizeBy(target-window.outerWidth,0)}catch(e){}}}
 function restoreSummaryWindow(){const bridge=toolWindowBridge();if(bridge){bridge.postMessage({action:'restore'});return}if(summaryBaseWidth!=null){try{window.resizeTo(summaryBaseWidth,window.outerHeight)}catch(e){}}}
 function setApiConnected(connected){document.querySelector('#summary-api-form').hidden=false;document.querySelector('#summary-api-status').hidden=!connected;if(connected)document.querySelector('#summary-api-note').textContent=''}
-function applySummaryConfig(data){document.querySelector('#summary-api-url').value=data.file_url||'';document.querySelector('#summary-api-model').value=data.file_model||'';const key=document.querySelector('#summary-api-key');key.value='';document.querySelector('#summary-api-key-state').textContent=data.has_file_key?'已保存密钥':'尚未保存密钥';document.querySelector('#summary-api-note').textContent=data.notice||''}
+function applySummaryConfig(data){document.querySelector('#summary-api-url').value=data.file_url||'';document.querySelector('#summary-api-model').value=data.file_model||'';const key=document.querySelector('#summary-api-key');key.value='';document.querySelector('#summary-api-key-state').textContent=data.has_file_key?'已保存密钥':'尚未保存密钥';const geminiKey=document.querySelector('#gemini-api-key');geminiKey.value='';document.querySelector('#gemini-api-key-state').textContent=data.has_gemini_key?'已保存密钥':(data.gemini_configured?'密钥由环境变量提供':'尚未保存密钥');document.querySelector('#summary-api-note').textContent=[data.notice,data.gemini_notice].filter(Boolean).join('')}
 async function loadSummaryConfig(){try{const response=await fetch('/summary/config');const data=await response.json();if(!response.ok)throw Error(data.error||'暂时无法读取总结 API 配置');applySummaryConfig(data)}catch(e){document.querySelector('#summary-api-note').textContent=e.message}}
 function syncPaneChrome(){const word=paneMode==='word';const summary=paneMode==='summary';const heading=word?'Word 文稿':(summary?'快速总结':'API接入');document.querySelector('#summary-heading').textContent=heading;document.querySelector('#summary-pane').setAttribute('aria-label',heading);document.querySelector('#summary-task').hidden=paneMode==='api';document.querySelector('#summary-result').hidden=paneMode==='api';document.querySelector('#summary-tools').hidden=!summary;document.querySelector('#summary-card').hidden=paneMode==='api';document.querySelector('#summary-api-panel').hidden=!apiPanelOpen}
 function setPaneMode(mode){paneMode=mode;syncPaneChrome()}
@@ -1325,7 +1958,7 @@ async function startSummary(job){if(summaryClickAction(document.body.classList.c
 async function reshowSummary(){if(!summaryTaskId)return;const jobId=summaryTaskId;const seq=++summaryRequest;const button=document.querySelector('#summary-again');const errorLine=document.querySelector('#summary-again-error');button.disabled=true;button.textContent='正在重新总结…';errorLine.textContent='';markSummarizing(jobId,true);try{const result=await post('/summary/'+jobId,{force:true});if(result.saved||result.from_file)noteSummarySaved(jobId);summaryMemory.set(jobId,result);if(seq!==summaryRequest)return;applySummaryResult(result)}catch(e){if(seq!==summaryRequest)return;errorLine.textContent=summaryFailureText(e.message,e.apiFailed);if(e.apiFailed)setApiConnected(false);alignSummaryCard()}finally{markSummarizing(jobId,false);if(seq===summaryRequest){button.disabled=false;button.textContent='重新总结'}}}
 document.querySelector('#summary-again').onclick=()=>reshowSummary();
 document.querySelector('#api-access').onclick=()=>toggleApiAccess();
-document.querySelector('#summary-api-form').onsubmit=async e=>{e.preventDefault();const note=document.querySelector('#summary-api-note');note.textContent='正在保存并测试 API…';try{const response=await fetch('/summary/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:document.querySelector('#summary-api-url').value.trim(),api_key:document.querySelector('#summary-api-key').value,model:document.querySelector('#summary-api-model').value.trim()})});const savedConfig=await response.json();if(savedConfig.file_url!==undefined||savedConfig.has_file_key!==undefined)applySummaryConfig(savedConfig);if(!response.ok||savedConfig.api_ok===false){setApiConnected(false);note.textContent=savedConfig.error||'API 无法使用';return}const resultBox=document.querySelector('#summary-result');if(resultBox.classList.contains('error')){resultBox.textContent='';resultBox.className=''}setApiConnected(true);alignSummaryCard()}catch(err){setApiConnected(false);note.textContent=err.message}};
+document.querySelector('#summary-api-form').onsubmit=async e=>{e.preventDefault();const note=document.querySelector('#summary-api-note');note.textContent='正在保存并测试 API…';try{const response=await fetch('/summary/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:document.querySelector('#summary-api-url').value.trim(),api_key:document.querySelector('#summary-api-key').value,model:document.querySelector('#summary-api-model').value.trim(),gemini_api_key:document.querySelector('#gemini-api-key').value})});const savedConfig=await response.json();if(savedConfig.file_url!==undefined||savedConfig.has_file_key!==undefined)applySummaryConfig(savedConfig);if(!response.ok||savedConfig.api_ok===false){setApiConnected(false);note.textContent=savedConfig.error||'API 无法使用';return}if(savedConfig.summary_skipped){setApiConnected(false);note.textContent='总结 API 还没填写。需要快速总结时再保存地址。';return}const resultBox=document.querySelector('#summary-result');if(resultBox.classList.contains('error')){resultBox.textContent='';resultBox.className=''}setApiConnected(true);alignSummaryCard()}catch(err){setApiConnected(false);note.textContent=err.message}};
 window.addEventListener('resize',()=>{applyTitleCap();alignSummaryCard()});window.addEventListener('scroll',alignSummaryCard,true);if(window.ResizeObserver){const summaryResize=new ResizeObserver(()=>alignSummaryCard());summaryResize.observe(document.querySelector('#tool'))}
 document.querySelector('#summary-collapse').onclick=()=>closeSummaryPane();
 function renderJobs(jobs){visibleJobs=jobs;jobs=jobs.filter(j=>!deletedTaskIds.has(j.id));jobs.sort((a,b)=>Number(a.state==='completed')-Number(b.state==='completed')||(a.task_number&&b.task_number?b.task_number-a.task_number:(b.created_at??historicalTaskTimes[b.id]??b.added_at??Infinity)-(a.created_at??historicalTaskTimes[a.id]??a.added_at??Infinity)));let host=document.querySelector('#jobs');host.replaceChildren();for(let j of jobs){let card=document.createElement('article');card.dataset.taskId=j.id;let h=document.createElement('h2');h.textContent=taskHeading(j);card.append(h);let p=document.createElement('p');let statusText=(j.document&&!j.has_document)?'Word 文件已不在原保存位置，重新提交链接可生成':(stages[j.state]||'状态暂未识别：'+String(j.state));if(j.state==='interrupted')statusText='任务已中断，进度已保留';if(j.qianwen_task_failed&&j.state==='failed')statusText='千问任务失败，进度已保留';if(canQuickSummary(j)){p.className='status-line';let statusLabel=document.createElement('span');statusLabel.textContent=statusText;p.append(statusLabel);let summarize=document.createElement('button');summarize.type='button';paintSummaryButton(summarize,j);summarize.onclick=()=>startSummary(j);p.append(summarize)}else p.textContent=statusText;card.append(p);if(j.source_kind==='local'){let source=document.createElement('p');source.textContent=j.source_label;card.append(source)}else card.append(link('原网页',j.url));let deletion=deletionResults.get(j.id)||j.deletion_result;if(deletion){let status=document.createElement('p');status.className='delete-result';status.setAttribute('role','alert');status.style.color=deletion.status==='failed'?'#a52222':'#8b4520';renderDeletionResult(status,deletion);card.append(status)}if(j.error){let err=document.createElement('p');err.textContent=j.error;card.append(err)}if(j.cloud_cleanup_state){let cloud=document.createElement('p');cloud.textContent=j.cloud_cleanup_state==='pending'?'Word 已保存，正在删除对应的千问记录…':j.cloud_cleanup_state==='completed'?'对应的千问记录已清理。':'Word 已保存；千问记录尚未清理：'+(j.cloud_cleanup_error||'请稍后在千问中检查');card.append(cloud)}if(j.cleanup_error){let note=document.createElement('p');note.textContent='Word 已生成，但部分临时文件未清理：'+j.cleanup_error;card.append(note)}if(j.has_document){let actions=document.createElement('p');actions.className='actions';let viewWord=document.createElement('button');viewWord.type='button';viewWord.className='action';viewWord.textContent='查看 Word 文稿';viewWord.onclick=()=>showWord(j);actions.append(viewWord);let reveal=document.createElement('button');reveal.type='button';reveal.className='secondary';reveal.textContent='打开文档所在位置';let revealStatus=document.createElement('small');revealStatus.setAttribute('role','status');reveal.onclick=async()=>{reveal.disabled=true;revealStatus.textContent='正在打开文件夹…';try{await post('/reveal/'+j.id,{});revealStatus.textContent='已打开 Finder 文件夹。';msg.textContent='已打开文档所在的 Finder 文件夹。'}catch(e){revealStatus.textContent='打开失败：'+e.message;msg.textContent='打开失败：'+e.message}finally{reveal.disabled=false}};actions.append(reveal);actions.append(revealStatus);card.append(actions);let note=document.createElement('small');note.textContent=j.temporary_files_removed?(j.media_trashed?'原音视频已移入废纸篓，临时音轨已清理。':'原音视频与临时音轨已清理。'):'Word 内容未经人工校对。';card.append(note)}let controls=document.createElement('p');controls.className='actions';if(j.state==='youtube_verifying'){let resume=document.createElement('button');resume.className='retry-task';resume.textContent='已关闭验证弹窗，重新开始任务';resume.onclick=async()=>{resume.disabled=true;try{let result=await post('/youtube/confirm/'+j.id,{});msg.textContent=result.message;await refresh()}catch(e){msg.textContent=e.message;resume.disabled=false}};controls.append(resume)}if(j.state==='failed'||j.state==='login_required'||j.state==='interrupted'){let retry=document.createElement('button');retry.textContent='重新开始任务';retry.className='retry-task';retry.onclick=async()=>{try{await post('/jobs',{url:j.url,engine:'qianwen',action:'restart'});await refresh()}catch(e){msg.textContent=e.message}};controls.append(retry)}let remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.style.color='#a52222';remove.textContent='删除任务记录';if(deletion?.status==='pending'){remove.disabled=true;remove.textContent='正在同步删除…'}remove.onclick=async()=>{if(!confirm('删除“'+(j.title||j.id)+'”？将停止该任务，把本机任务文件和相关文稿移入废纸篓。同时删除对应的千问云端记录，云端删除后无法恢复。'))return;deletionResults.set(j.id,{status:'pending',message:'正在删除并同步到千问，请稍候…'});msg.className='';msg.textContent='正在删除并同步到千问，请稍候…';remove.disabled=true;remove.textContent='正在同步删除…';try{let health=await(await fetch('/health')).json();if(!health.cloud_delete)throw Error('请先双击加载本次更新.command启用千问同步删除');await requireControls();let r=await post('/delete/'+j.id,{});if(r.deletion_result?.status==='pending'){deletionResults.set(j.id,r.deletion_result);msg.className='';renderDeletionResult(msg,r.deletion_result);await refresh();return}deletedTaskIds.add(j.id);++refreshSequence;document.querySelectorAll('article[data-task-id="'+j.id+'"]').forEach(node=>node.remove());deletionResults.delete(j.id);showDeletionResult(r.deletion_result||{status:'success',message:r.message},true);await refresh()}catch(e){let message=e.deletionResult?.message||('删除失败\n工具任务列表记录：未删除成功\n本机文稿及任务文件：未确认删除成功\n对应的千问记录：未确认删除成功\n原因：'+e.message);let report=e.deletionResult||{status:'failed',message};deletionResults.set(j.id,report);showDeletionResult(report,false);let status=card.querySelector('.delete-result');if(!status){status=document.createElement('p');status.className='delete-result';status.setAttribute('role','alert');card.append(status)}status.style.color='#a52222';renderDeletionResult(status,report);remove.disabled=false;remove.textContent='删除任务记录'}};if(j.has_document){card.querySelector('.actions').append(remove)}else{controls.append(remove)}if(controls.children.length)card.append(controls);host.append(card)}alignSummaryCard()}
@@ -1432,7 +2065,7 @@ from pathlib import Path
 from runtime_compat import venv_python
 
 ROOT = Path(__file__).resolve().parent
-TESTS = ['test_reader', 'test_app', 'test_qianwen', 'test_task_controls', 'test_install', 'test_runtime_compat', 'test_summary']
+TESTS = ['test_reader', 'test_app', 'test_qianwen', 'test_task_controls', 'test_install', 'test_runtime_compat', 'test_summary', 'test_gemini']
 
 
 def run(args, **kwargs):
@@ -2418,14 +3051,16 @@ def prepare(args):
             if meta.get('state') == 'completed' and (job / 'raw-transcript.json').exists():
                 build_document(job)
                 return
+        from gemini_transcribe import GEMINI_MODEL, engine_for, require_configured
+        engine = engine_for(args.url, meta.get('source_kind'))
         cached=job/'raw-transcript.json'
         if cached.is_file():
             try:raw=json.loads(cached.read_text())
             except (OSError,ValueError):raw={}
-            if raw.get('segments'):
+            if raw.get('segments') and (engine != 'gemini' or raw.get('model') == GEMINI_MODEL):
                 build_document(job,raw)
                 return
-        if meta.get('qianwen_task_failed'):
+        if engine != 'gemini' and meta.get('qianwen_task_failed'):
             from qianwen_browser import delete_cloud
             try:
                 delete_cloud(job)
@@ -2440,9 +3075,14 @@ def prepare(args):
             save_json(job/'job.json',meta)
         meta.setdefault('created_at', getattr(job.stat(), 'st_birthtime', job.stat().st_mtime))
         meta.pop('error', None)
+        meta['engine'] = engine
+        if engine == 'gemini':
+            meta.pop('qianwen_task_failed', None)
         meta['state'] = 'downloading'
         save_json(job / 'job.json', meta)
         try:
+            if engine == 'gemini':
+                require_configured()
             media_folder = job / 'media'
             options = {'noplaylist': True, 'ffmpeg_location': str(Path(ff).parent),
                        'format': 'bestvideo[height<=480]+bestaudio/best/bestaudio',
@@ -2506,13 +3146,23 @@ def prepare(args):
             meta['audio_duration'] = duration
             if meta.get('duration') and abs(duration - meta['duration']) > max(5, duration * .01):
                 raise ValueError('下载音轨时长与网页时长不符，需要检查')
-            meta['state'] = 'cloud_preparing'
-            meta['model'] = 'qianwen-web'
+            meta['model'] = GEMINI_MODEL if engine == 'gemini' else 'qianwen-web'
+            meta['state'] = 'gemini_uploading' if engine == 'gemini' else 'cloud_preparing'
             save_json(job / 'job.json', meta)
             os.environ.setdefault('SSL_CERT_FILE', '/etc/ssl/cert.pem')
             raw_path = job / 'raw-transcript.json'
             raw = json.loads(raw_path.read_text(encoding="utf-8")) if raw_path.exists() else {}
-            if raw.get('model') != 'qianwen-web':
+            if engine == 'gemini':
+                if raw.get('model') != GEMINI_MODEL or not raw.get('segments'):
+                    from gemini_transcribe import transcribe_audio
+
+                    def report_gemini(state):
+                        meta['state'] = state
+                        save_json(job / 'job.json', meta)
+
+                    raw = transcribe_audio(wav, duration, report_gemini)
+                    save_json(raw_path, raw)
+            elif raw.get('model') != 'qianwen-web':
                 from qianwen_browser import export_with_retry
                 raw = export_with_retry(wav, job, meta, save_json)
                 save_json(raw_path, raw)
@@ -2520,6 +3170,11 @@ def prepare(args):
             build_document(job, raw)
             print(f'Word 已生成：{job}', flush=True)
         except Exception as error:
+            from gemini_transcribe import GeminiError
+            if isinstance(error, GeminiError):
+                meta.update(state='failed', error=str(error))
+                save_json(job / 'job.json', meta)
+                raise
             from qianwen_browser import LoginRequired, upload_failure_message
             message=upload_failure_message(meta.get('state'),str(error))
             if 'Sign in to confirm' in message and '[youtube]' in message:
@@ -2748,7 +3403,7 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     prep = sub.add_parser('prepare')
     prep.add_argument('url')
-    prep.add_argument('--engine', choices=['qianwen'], default='qianwen')
+    prep.add_argument('--engine', choices=['qianwen', 'gemini'], default='qianwen')
     prep.add_argument('--cookies-browser', choices=['chrome', 'safari', 'firefox', 'edge'])
     export = sub.add_parser('export', help='从已有识别结果生成 Word')
     export.add_argument('job')
@@ -4009,6 +4664,552 @@ class ExportTests(unittest.TestCase):
   from qianwen_browser import upload_failure_message
   error='Cannot transfer files larger than 50Mb'
   self.assertEqual(upload_failure_message('cloud_uploading',error),error)
+```
+
+### FILE: test_gemini.py
+```text
+"""YouTube / X routing and Gemini transcription. Mock responses only; no real key or network."""
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import unittest
+import wave
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+from docx import Document
+import app
+import gemini_transcribe
+import reader
+
+
+SECRET = 'gemini-test-key-do-not-store'
+
+
+def write_wav(path, seconds=1):
+    with wave.open(str(path), 'wb') as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b'\0' * int(seconds * 16000 * 2))
+
+
+def word(text, start, end, speaker=''):
+    item = {'type': 'word_info', 'text': text, 'start_offset': f'{start}s', 'end_offset': f'{end}s'}
+    if speaker:
+        item['speaker'] = speaker
+    return item
+
+
+def completed_payload(words):
+    return {
+        'id': 'interactions/demo',
+        'status': 'completed',
+        'output_text': ''.join(item['text'] for item in words),
+        'steps': [{'type': 'model_output', 'content': [{'type': 'text', 'text': 'transcript', 'annotations': words}]}],
+    }
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send(self, code, payload):
+        body = payload if isinstance(payload, bytes) else payload.encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def _read(self):
+        length = int(self.headers.get('Content-Length') or 0)
+        body = self.rfile.read(length)
+        path = self.path.split('?')[0]
+        self.server.calls.append(path)
+        self.server.keys.append(self.headers.get('x-goog-api-key'))
+        return path, body
+
+    def do_POST(self):
+        path, body = self._read()
+        if path == '/upload/v1beta/files':
+            self.send_response(200)
+            self.send_header('x-goog-upload-url', self.server.upload_url)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        if path == '/upload/session':
+            payload = {'file': {'name': 'files/demo', 'uri': 'files/demo', 'mimeType': 'audio/wav', 'state': self.server.upload_state}}
+            return self._send(200, json.dumps(payload))
+        if path == '/v1beta/interactions':
+            self.server.interaction = json.loads(body.decode())
+            if self.server.fail_status:
+                leaked = self.headers.get('x-goog-api-key') or ''
+                return self._send(self.server.fail_status, json.dumps({'error': {'message': 'bad ' + leaked}}))
+            if self.server.pending_once:
+                self.server.pending_once = False
+                return self._send(200, json.dumps({'id': 'interactions/demo', 'status': 'in_progress'}))
+            return self._send(200, json.dumps(self.server.completed))
+        self._send(404, '{}')
+
+    def do_GET(self):
+        path, _body = self._read()
+        if path == '/v1beta/files/demo':
+            return self._send(200, json.dumps({'name': 'files/demo', 'uri': 'files/demo', 'mimeType': 'audio/wav', 'state': 'ACTIVE'}))
+        if path.startswith('/v1beta/interactions/'):
+            return self._send(200, json.dumps(self.server.completed))
+        self._send(404, '{}')
+
+    def do_DELETE(self):
+        self.server.calls.append('DELETE ' + self.path.split('?')[0])
+        self.server.deleted = True
+        self._send(500 if self.server.delete_fails else 200, b'')
+
+    def log_message(self, format, *args):
+        return
+
+
+class GeminiServer:
+    def __enter__(self):
+        self.httpd = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.httpd.calls = []
+        self.httpd.keys = []
+        self.httpd.upload_url = f'http://127.0.0.1:{self.httpd.server_port}/upload/session'
+        self.httpd.upload_state = 'PROCESSING'
+        self.httpd.fail_status = 0
+        self.httpd.pending_once = False
+        self.httpd.completed = completed_payload([])
+        self.httpd.deleted = False
+        self.httpd.delete_fails = False
+        self.httpd.interaction = None
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+        return self.httpd
+
+    def __exit__(self, *args):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(timeout=3)
+
+
+class RoutingTests(unittest.TestCase):
+    def test_youtube_and_x_select_gemini_and_other_links_stay_on_qianwen(self):
+        gemini_urls = [
+            'https://www.youtube.com/watch?v=abcdefghijk',
+            'https://youtu.be/abcdefghijk?si=share',
+            'https://m.youtube.com/shorts/abcdefghijk',
+            'https://music.youtube.com/watch?v=abcdefghijk',
+            'https://www.youtube-nocookie.com/embed/abcdefghijk',
+            'https://x.com/someuser/status/1234567890',
+            'https://www.x.com/i/status/1234567890?s=20',
+            'https://twitter.com/someuser/status/1234567890',
+            'https://mobile.twitter.com/someuser/status/1234567890/video/1',
+        ]
+        qianwen_urls = [
+            'https://www.bilibili.com/video/BV1234567890',
+            'https://www.douyin.com/video/1',
+            'https://example.com/watch?v=abcdefghijk',
+            'https://youtube.com.attacker.test/watch?v=abcdefghijk',
+            'https://notyoutube.com/watch?v=abcdefghijk',
+            'https://notx.com/someuser/status/1',
+            'https://x.com.attacker.test/someuser/status/1',
+            'local://abc123',
+        ]
+        for url in gemini_urls:
+            self.assertEqual(gemini_transcribe.engine_for(url), 'gemini', url)
+        for url in qianwen_urls:
+            self.assertEqual(gemini_transcribe.engine_for(url), 'qianwen', url)
+        self.assertEqual(gemini_transcribe.engine_for('https://www.youtube.com/watch?v=abcdefghijk', 'local'), 'qianwen')
+        self.assertEqual(gemini_transcribe.source_site('https://twitter.com/a/status/1'), 'x')
+        self.assertEqual(gemini_transcribe.source_site('https://youtu.be/abcdefghijk'), 'youtube')
+
+    def test_enqueue_records_engine_and_missing_key_does_not_queue(self):
+        import queue
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / 'jobs').mkdir()
+            missing = work / 'missing-gemini.json'
+            env = {'GEMINI_API_KEY': '', 'GEMINI_API_CONFIG': str(missing)}
+            with patch.object(app, 'WORK', work), patch.object(app, 'start_title_lookup'), patch.dict(os.environ, env, clear=False):
+                with patch.object(app, 'enqueue', wraps=app.enqueue) as queued:
+                    with self.assertRaises(gemini_transcribe.GeminiNotConfigured) as caught:
+                        app.submit_url('https://www.youtube.com/watch?v=abcdefghijk')
+                    queued.assert_not_called()
+                self.assertIn('API接入', str(caught.exception))
+                self.assertIn('不会改用千问', str(caught.exception))
+                with self.assertRaises(gemini_transcribe.GeminiNotConfigured):
+                    app.submit_url('https://x.com/someuser/status/123')
+                ident = app.submit_url('https://www.bilibili.com/video/BV1234567890')
+                self.assertEqual(json.loads((work / 'jobs' / ident / 'job.json').read_text())['engine'], 'qianwen')
+                local = 'local://uploaded-file'
+                local_id = hashlib.sha256(local.encode()).hexdigest()[:12]
+                local_job = work / 'jobs' / local_id
+                local_job.mkdir()
+                (local_job / 'job.json').write_text(json.dumps({'url': local, 'source_kind': 'local', 'title': '本地', 'state': 'queued'}), encoding='utf-8')
+                self.assertEqual(app.enqueue(local), local_id)
+                self.assertEqual(json.loads((local_job / 'job.json').read_text())['engine'], 'qianwen')
+                with patch.dict(os.environ, {'GEMINI_API_KEY': SECRET}, clear=False):
+                    x_ident = app.submit_url('https://twitter.com/someuser/status/987654321')
+                record = (work / 'jobs' / x_ident / 'job.json').read_text(encoding='utf-8')
+                self.assertEqual(json.loads(record)['engine'], 'gemini')
+                self.assertNotIn(SECRET, record)
+            while True:
+                try:
+                    app.tasks.get_nowait()
+                except queue.Empty:
+                    break
+                app.tasks.task_done()
+            app.pending.clear()
+
+
+class KeyStorageTests(unittest.TestCase):
+    def test_key_stays_out_of_the_repository_and_responses(self):
+        root = gemini_transcribe.ROOT
+        gitignore = (root / '.gitignore').read_text(encoding='utf-8')
+        self.assertIn('gemini-api.local.json', gitignore)
+        example = json.loads((root / 'gemini-api.example.json').read_text(encoding='utf-8'))
+        self.assertEqual(example['api_key'], '')
+        ignored = subprocess.run(['git', 'check-ignore', 'gemini-api.local.json'], cwd=root, capture_output=True, text=True)
+        self.assertEqual(ignored.returncode, 0)
+        tracked = subprocess.check_output(['git', 'ls-files'], cwd=root, text=True).splitlines()
+        self.assertNotIn('gemini-api.local.json', tracked)
+        source = (root / 'gemini_transcribe.py').read_text(encoding='utf-8')
+        self.assertNotIn('qianwen_browser', source)
+        self.assertNotIn('import qianwen', source)
+        self.assertNotIn('AIza', source)
+        self.assertNotIn(SECRET, source)
+        for name in ('app.py', 'reader.py', 'index.html', 'README.md', 'gemini-api.example.json'):
+            text = (root / name).read_text(encoding='utf-8')
+            self.assertNotIn(SECRET, text, name)
+            self.assertNotIn('AIza', text, name)
+        page = (root / 'index.html').read_text(encoding='utf-8')
+        self.assertLess(page.index('id="summary-api-panel"'), page.index('id="gemini-api-key"'))
+        self.assertLess(page.index('id="gemini-api-key"'), page.index('id="summary-card"'))
+        self.assertLess(page.index('总结 API'), page.index('Gemini 语音识别'))
+        self.assertIn('type="password"', page[page.index('id="gemini-api-key"'):page.index('id="gemini-api-key"') + 120])
+
+    def test_save_hides_the_key_and_blank_keeps_the_saved_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'gemini-api.local.json'
+            env = {'GEMINI_API_KEY': '', 'GEMINI_API_CONFIG': str(path)}
+            with patch.dict(os.environ, env, clear=False):
+                saved = gemini_transcribe.save_local_config({'api_key': SECRET})
+                again = gemini_transcribe.save_local_config({'api_key': ''})
+                described = gemini_transcribe.describe_config()
+            blob = json.dumps(saved) + json.dumps(again) + json.dumps(described)
+            self.assertNotIn(SECRET, blob)
+            self.assertNotIn('api_key', blob)
+            self.assertTrue(saved['has_gemini_key'])
+            self.assertTrue(again['has_gemini_key'])
+            self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['api_key'], SECRET)
+            with patch.dict(os.environ, {'GEMINI_API_KEY': 'env-gemini-key', 'GEMINI_API_CONFIG': str(path)}, clear=False):
+                overridden = gemini_transcribe.describe_config()
+                self.assertEqual(gemini_transcribe.load_api_key(), 'env-gemini-key')
+            self.assertEqual(overridden['gemini_key_from'], 'env')
+            self.assertNotIn('env-gemini-key', json.dumps(overridden))
+            self.assertIn('GEMINI_API_KEY', overridden['gemini_notice'])
+
+    def test_http_save_does_not_return_the_gemini_key(self):
+        import http.client
+        from io import BytesIO
+
+        class Response(BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), app.Handler)
+        port = server.server_port
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                summary = Path(tmp) / 'summary-api.local.json'
+                gemini = Path(tmp) / 'gemini-api.local.json'
+                env = {'SUMMARY_API_URL': '', 'SUMMARY_API_KEY': '', 'SUMMARY_API_MODEL': '', 'SUMMARY_API_CONFIG': str(summary),
+                       'GEMINI_API_KEY': '', 'GEMINI_API_CONFIG': str(gemini)}
+                payload = json.dumps({'choices': [{'message': {'content': '好'}}]}).encode()
+                with patch.object(app, 'PORT', port), patch.dict(os.environ, env, clear=False), patch('urllib.request.urlopen', return_value=Response(payload)):
+                    conn = http.client.HTTPConnection('127.0.0.1', port)
+                    body = json.dumps({'url': 'https://saved.example/v1', 'api_key': 'summary-secret', 'model': 'demo', 'gemini_api_key': SECRET}).encode()
+                    conn.request('POST', '/summary/config', body=body, headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
+                    response = conn.getresponse()
+                    posted = response.read().decode()
+                    conn.close()
+                    self.assertEqual(response.status, 200)
+                    self.assertNotIn(SECRET, posted)
+                    self.assertNotIn('summary-secret', posted)
+                    self.assertTrue(json.loads(posted)['has_gemini_key'])
+                    conn = http.client.HTTPConnection('127.0.0.1', port)
+                    conn.request('GET', '/summary/config')
+                    fetched = conn.getresponse().read().decode()
+                    conn.close()
+                    self.assertNotIn(SECRET, fetched)
+                    self.assertTrue(json.loads(fetched)['has_gemini_key'])
+                    self.assertEqual(json.loads(gemini.read_text(encoding='utf-8'))['api_key'], SECRET)
+                    conn = http.client.HTTPConnection('127.0.0.1', port)
+                    conn.request('POST', '/summary/config', body=json.dumps({'url': '', 'api_key': '', 'model': '', 'gemini_api_key': ''}).encode(), headers={'Origin': f'http://127.0.0.1:{port}', 'Content-Type': 'application/json'})
+                    skipped = json.loads(conn.getresponse().read().decode())
+                    conn.close()
+                    self.assertTrue(skipped['summary_skipped'])
+                    self.assertTrue(skipped['has_gemini_key'])
+                    self.assertNotIn(SECRET, json.dumps(skipped))
+                    self.assertEqual(json.loads(gemini.read_text(encoding='utf-8'))['api_key'], SECRET)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+
+class TranscriptShapeTests(unittest.TestCase):
+    def test_boundary_and_word_grouping(self):
+        self.assertTrue(gemini_transcribe.diarize_for(15 * 60))
+        self.assertFalse(gemini_transcribe.diarize_for(15 * 60 + 1))
+        self.assertEqual(gemini_transcribe.transcription_mode(900)['diarization_mode'], 'speaker')
+        self.assertNotIn('diarization_mode', gemini_transcribe.transcription_mode(901))
+        self.assertEqual(gemini_transcribe.transcription_mode(901)['timestamp_granularities'], ['word'])
+        short = gemini_transcribe.segments_from_words([
+            word('今天', 0, 1, 'spk:0'), word('好', 1, 2, 'spk:0'),
+            word('Hello', 2, 3, 'spk:1'), word('there', 3, 4, 'spk:1'),
+        ], True)
+        self.assertEqual(short[0]['speaker'], '发言人1')
+        self.assertEqual(short[0]['text'], '今天好')
+        self.assertEqual(short[1]['text'], 'Hello there')
+        self.assertEqual(short[1]['speaker'], '发言人2')
+        with self.assertRaises(gemini_transcribe.GeminiError) as missing_speaker:
+            gemini_transcribe.segments_from_words([word('只有文字', 0, 1)], True)
+        self.assertIn('发言人', str(missing_speaker.exception))
+        self.assertIn('不会改用千问', str(missing_speaker.exception))
+        with self.assertRaises(gemini_transcribe.GeminiError) as missing_time:
+            gemini_transcribe.segments_from_words([{'type': 'word_info', 'text': '甲', 'speaker': 'spk:0'}], False)
+        self.assertIn('时间戳', str(missing_time.exception))
+        long = gemini_transcribe.segments_from_words([word('完整原文甲', 0, 2), word('完整原文乙', 1000, 1002)], False)
+        self.assertEqual([item['text'] for item in long], ['完整原文甲', '完整原文乙'])
+        self.assertTrue(all(item['speaker'] == '' for item in long))
+
+    def _transcribe(self, server, duration, words):
+        server.completed = completed_payload(words)
+        with tempfile.TemporaryDirectory() as tmp:
+            audio = Path(tmp) / 'audio.wav'
+            write_wav(audio, 1)
+            with patch.object(gemini_transcribe, 'ORIGIN', f'http://127.0.0.1:{server.server_port}'), patch.object(gemini_transcribe, 'POLL_SECONDS', 0), patch.dict(os.environ, {'GEMINI_API_KEY': SECRET, 'GEMINI_API_CONFIG': str(Path(tmp) / 'missing.json')}, clear=False):
+                result = gemini_transcribe.transcribe_audio(audio, duration)
+        return result
+
+    def test_short_audio_requests_speakers_and_word_keeps_them(self):
+        words = [word('今天', 0, 1, 'spk:0'), word('好', 1, 2, 'spk:0'), word('Hello', 2, 3, 'spk:1'), word('there', 3, 4, 'spk:1')]
+        with GeminiServer() as server:
+            server.pending_once = True
+            result = self._transcribe(server, 120, words)
+            self.assertTrue(server.deleted)
+            mode = server.interaction['generation_config']['transcription_config']['mode']
+            self.assertEqual(server.interaction['model'], 'gemini-transcribe-1')
+            self.assertEqual(mode['type'], 'verbatim')
+            self.assertEqual(mode['timestamp_granularities'], ['word'])
+            self.assertEqual(mode['diarization_mode'], 'speaker')
+            self.assertNotIn(SECRET, json.dumps(server.interaction))
+            self.assertIn(SECRET, server.keys)
+            self.assertIn('/v1beta/interactions/demo', server.calls)
+        self.assertNotIn(SECRET, json.dumps(result))
+        self._assert_word(result, 'https://www.youtube.com/watch?v=abcdefghijk', speakers=True)
+
+    def test_long_audio_skips_diarization_but_keeps_text_and_timestamps(self):
+        words = [word('完整原文甲', 0, 2), word('完整原文乙', 1000, 1002)]
+        with GeminiServer() as server:
+            result = self._transcribe(server, 15 * 60 + 1, words)
+            mode = server.interaction['generation_config']['transcription_config']['mode']
+            self.assertNotIn('diarization_mode', mode)
+            self.assertEqual(mode['timestamp_granularities'], ['word'])
+            self.assertTrue(server.deleted)
+        self._assert_word(result, 'https://x.com/someuser/status/123', speakers=False)
+
+    def test_http_failure_does_not_include_the_key(self):
+        with GeminiServer() as server:
+            server.upload_state = 'ACTIVE'
+            server.fail_status = 500
+            with tempfile.TemporaryDirectory() as tmp:
+                audio = Path(tmp) / 'audio.wav'
+                write_wav(audio, 1)
+                with patch.object(gemini_transcribe, 'ORIGIN', f'http://127.0.0.1:{server.server_port}'), patch.dict(os.environ, {'GEMINI_API_KEY': SECRET, 'GEMINI_API_CONFIG': str(Path(tmp) / 'missing.json')}, clear=False):
+                    with self.assertRaises(gemini_transcribe.GeminiError) as caught:
+                        gemini_transcribe.transcribe_audio(audio, 30)
+            self.assertIn('HTTP 500', str(caught.exception))
+            self.assertIn('不会改用千问', str(caught.exception))
+            self.assertNotIn(SECRET, str(caught.exception))
+            self.assertTrue(server.deleted)
+
+    def test_delete_failure_still_returns_the_transcript(self):
+        words = [word('留下原文', 0, 2, 'spk:0')]
+        with GeminiServer() as server:
+            server.upload_state = 'ACTIVE'
+            server.delete_fails = True
+            result = self._transcribe(server, 30, words)
+            self.assertTrue(server.deleted)
+        self.assertEqual(result['segments'][0]['text'], '留下原文')
+        self.assertEqual(result['model'], 'gemini-transcribe-1')
+
+    def _assert_word(self, raw, url, speakers):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / 'work'
+            output = Path(tmp) / 'out'
+            job = work / 'jobs' / 'task'
+            job.mkdir(parents=True)
+            reader.save_json(job / 'job.json', {'url': url, 'title': '测试标题', 'name': '测试标题', 'state': 'downloaded'})
+            reader.save_json(job / 'raw-transcript.json', raw)
+            with patch.object(reader, 'WORK', work), patch.object(reader, 'OUTPUT', output):
+                path = reader.build_document(job, raw)
+            texts = [paragraph.text for paragraph in Document(path).paragraphs]
+        self.assertEqual(texts[0], url)
+        self.assertIn(reader.NOTICE, texts)
+        captions = [text for text in texts if text.startswith('[')]
+        self.assertTrue(captions)
+        self.assertTrue(all('\u2013' in text for text in captions))
+        joined = '\n'.join(texts)
+        for segment in raw['segments']:
+            self.assertIn(segment['text'], texts)
+        if speakers:
+            self.assertIn('发言人1', joined)
+            self.assertIn('发言人2', joined)
+            self.assertTrue(any('发言人1' in text for text in captions))
+            self.assertTrue(any('发言人2' in text for text in captions))
+        else:
+            self.assertIn('不区分发言人', joined)
+            self.assertTrue(all('发言人' not in text for text in captions))
+            self.assertIn('[00:00:00\u201300:00:02]', captions[0])
+            self.assertIn('[00:16:40\u201300:16:42]', captions[1])
+
+
+class ReaderRoutingTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        root = Path(self.temp.name)
+        self.work = root / 'work'
+        self.output = root / 'out'
+        (self.work / 'jobs').mkdir(parents=True)
+        self.addCleanup(self.temp.cleanup)
+        for name, value in (('WORK', self.work), ('OUTPUT', self.output)):
+            patcher = patch.object(reader, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.trash = root / 'trash'
+        self.trash.mkdir()
+        def move_to_trash(name):
+            Path(name).replace(self.trash / Path(name).name)
+        trash = patch('send2trash.send2trash', side_effect=move_to_trash)
+        trash.start()
+        self.addCleanup(trash.stop)
+        ffmpeg = patch.object(reader, 'ffmpeg', return_value='/unused')
+        ffmpeg.start()
+        self.addCleanup(ffmpeg.stop)
+        self.config = root / 'gemini-api.local.json'
+        env = patch.dict(os.environ, {'GEMINI_API_KEY': '', 'GEMINI_API_CONFIG': str(self.config)}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+
+    def place(self, url, seconds=1, **extra):
+        job = self.work / 'jobs' / hashlib.sha256(url.encode()).hexdigest()[:12]
+        job.mkdir(exist_ok=True)
+        audio = job / 'transcription-audio.wav'
+        write_wav(audio, seconds)
+        meta = {'url': url, 'title': '测试标题', 'name': '测试标题', 'media': str(audio), 'audio': str(audio),
+                'duration': seconds, 'state': 'downloaded'}
+        meta.update(extra)
+        reader.save_json(job / 'job.json', meta)
+        return job, audio
+
+    def prepare(self, url):
+        reader.prepare(argparse.Namespace(url=url, cookies_browser=None, engine='qianwen'))
+
+    def test_youtube_and_x_use_gemini_word_and_cleanup(self):
+        raw = {'model': 'gemini-transcribe-1', 'speaker_method': gemini_transcribe.SPEAKER_METHOD,
+               'segments': [{'start': 0, 'end': 1, 'speaker': '发言人1', 'text': '完整识别原文'}]}
+        for url in ('https://www.youtube.com/watch?v=abcdefghijk', 'https://x.com/someuser/status/55'):
+            with self.subTest(url=url):
+                job, audio = self.place(url)
+                seen = {}
+
+                def fake(path, duration, progress=None, environ=None):
+                    seen['duration'] = duration
+                    seen['path'] = str(path)
+                    if progress:
+                        progress('gemini_uploading')
+                        progress('gemini_transcribing')
+                    return raw
+
+                with patch.dict(os.environ, {'GEMINI_API_KEY': SECRET}, clear=False), patch('gemini_transcribe.transcribe_audio', side_effect=fake), patch('qianwen_browser.export_with_retry') as qwen:
+                    self.prepare(url)
+                qwen.assert_not_called()
+                saved = json.loads((job / 'job.json').read_text(encoding='utf-8'))
+                self.assertEqual(saved['state'], 'completed')
+                self.assertEqual(saved['engine'], 'gemini')
+                self.assertEqual(saved['model'], 'gemini-transcribe-1')
+                self.assertEqual(seen['duration'], 1)
+                self.assertNotIn(SECRET, json.dumps(saved))
+                texts = [paragraph.text for paragraph in Document(saved['document']).paragraphs]
+                self.assertEqual(texts[0], url)
+                self.assertIn(reader.NOTICE, texts)
+                self.assertIn('[00:00:00\u201300:00:01] 发言人1', texts)
+                self.assertIn('完整识别原文', texts)
+                self.assertFalse(audio.exists())
+                self.assertTrue((self.trash / audio.name).exists())
+                self.assertTrue(saved['temporary_files_removed'])
+
+    def test_other_link_and_local_file_still_use_qianwen(self):
+        qwen_raw = {'model': 'qianwen-web', 'segments': [{'start': 0, 'end': 1, 'speaker': '发言人 1', 'text': '千问原文'}]}
+        cases = [
+            ('https://www.bilibili.com/video/BV1234567890', {}),
+            ('local://abc', {'source_kind': 'local', 'source_label': '本地上传文件：youtube.com-采访.wav'}),
+        ]
+        for url, extra in cases:
+            with self.subTest(url=url):
+                job, _audio = self.place(url, **extra)
+                with patch('qianwen_browser.export_with_retry', return_value=qwen_raw) as qwen, patch('gemini_transcribe.transcribe_audio') as gemini:
+                    self.prepare(url)
+                qwen.assert_called_once()
+                gemini.assert_not_called()
+                saved = json.loads((job / 'job.json').read_text(encoding='utf-8'))
+                self.assertEqual(saved['engine'], 'qianwen')
+                self.assertEqual(saved['state'], 'completed')
+
+    def test_missing_gemini_key_fails_without_qianwen(self):
+        url = 'https://youtu.be/abcdefghijk'
+        job, audio = self.place(url)
+        reader.save_json(job / 'raw-transcript.json', {'model': 'qianwen-web', 'segments': [{'start': 0, 'end': 1, 'speaker': '发言人 1', 'text': '不该沿用千问'}]})
+        with patch('qianwen_browser.export_with_retry') as qwen, patch('gemini_transcribe.transcribe_audio') as gemini:
+            with self.assertRaises(gemini_transcribe.GeminiNotConfigured):
+                self.prepare(url)
+        qwen.assert_not_called()
+        gemini.assert_not_called()
+        saved = json.loads((job / 'job.json').read_text(encoding='utf-8'))
+        self.assertEqual(saved['state'], 'failed')
+        self.assertIn('API接入', saved['error'])
+        self.assertIn('不会改用千问', saved['error'])
+        self.assertTrue(audio.exists())
+        self.assertFalse(list(self.output.glob('*.docx')))
+
+    def test_gemini_call_failure_fails_without_qianwen(self):
+        url = 'https://twitter.com/someuser/status/123'
+        job, audio = self.place(url)
+        with patch.dict(os.environ, {'GEMINI_API_KEY': SECRET}, clear=False), patch('qianwen_browser.export_with_retry') as qwen, patch('gemini_transcribe.transcribe_audio', side_effect=gemini_transcribe.GeminiError('Gemini 语音识别失败（HTTP 503）。本次不会改用千问。')):
+            with self.assertRaises(gemini_transcribe.GeminiError):
+                self.prepare(url)
+        qwen.assert_not_called()
+        saved = json.loads((job / 'job.json').read_text(encoding='utf-8'))
+        self.assertEqual(saved['state'], 'failed')
+        self.assertIn('HTTP 503', saved['error'])
+        self.assertIn('不会改用千问', saved['error'])
+        self.assertNotIn(SECRET, saved['error'])
+        self.assertNotIn(SECRET, json.dumps(saved))
+        self.assertTrue(audio.exists())
+        self.assertFalse(list(self.output.glob('*.docx')))
+
+
+if __name__ == '__main__':
+    unittest.main()
 ```
 
 ### FILE: test_install.py
@@ -5338,8 +6539,8 @@ from docx import Document
 
 ROOT = Path(__file__).resolve().parents[1]
 files = sorted(subprocess.check_output(['git','ls-files','-z'], cwd=ROOT).decode().split('\0')[:-1])
-files = sorted(set(files + ['install.sh', 'test_install.py', 'tools/build_guides.py', 'runtime_compat.py', 'test_runtime_compat.py', 'install-windows.ps1', 'install-windows.cmd', 'start-windows.cmd', 'deletion_queue.py', 'test_deletion_queue.py', 'browser_service.py', 'test_browser_service.py', 'runtime_status.py', 'test_runtime_status.py', 'bilibili_download.py', 'test_bilibili_download.py', 'test_export_download.py', 'youtube_verification.py', 'test_youtube_verification.py', 'task_numbering.py', 'test_task_numbering.py', '修复浏览器占用并加载更新.command']))
-files = [f for f in files if f.endswith(('.py','.sh','.command','.html','.ps1','.cmd')) or f in ('requirements.txt','.gitignore','summary_prompt.txt','summary-api.example.json')]
+files = sorted(set(files + ['install.sh', 'test_install.py', 'tools/build_guides.py', 'runtime_compat.py', 'test_runtime_compat.py', 'install-windows.ps1', 'install-windows.cmd', 'start-windows.cmd', 'deletion_queue.py', 'test_deletion_queue.py', 'browser_service.py', 'test_browser_service.py', 'runtime_status.py', 'test_runtime_status.py', 'bilibili_download.py', 'test_bilibili_download.py', 'test_export_download.py', 'youtube_verification.py', 'test_youtube_verification.py', 'task_numbering.py', 'test_task_numbering.py', 'gemini_transcribe.py', 'test_gemini.py', 'gemini-api.example.json', '修复浏览器占用并加载更新.command']))
+files = [f for f in files if f.endswith(('.py','.sh','.command','.html','.ps1','.cmd')) or f in ('requirements.txt','.gitignore','summary_prompt.txt','summary-api.example.json','gemini-api.example.json')]
 checks = {f:hashlib.sha256((ROOT/f).read_bytes()).hexdigest() for f in files}
 (ROOT/'文件校验.json').write_text(json.dumps(checks,ensure_ascii=False,indent=2)+'\n', encoding="utf-8")
 text = (ROOT/'README.md').read_text(encoding="utf-8") + '\n## 仅收到本文档：完整源码\n\nAI Agent 可按 FILE 标记逐个提取文件，再核对文件校验.json；运行 `bash install.sh`。仅提取这里列出的公开源码，不迁移他人的登录资料。\n\n'
@@ -5614,22 +6815,24 @@ exit $result
 ### FILE: 文件校验.json
 ```text
 {
-  ".gitignore": "7f32c715a9c1995a9563b98a37a35eee83cebaea5e26a57c28885d09973e1afe",
-  "app.py": "afd4a48fa4a077ff1b1e81344c8fc0552c6d75bacdd8a0b7a133a6270e008898",
+  ".gitignore": "0e3200c1038846ef50a86b7eb8a57d59e4d3f3e74391dbfb44ce0a74df278092",
+  "app.py": "7e4b3acd75751c54ccf17750c516e7b23cc1926f12e81a9dbd36e80ad37217bd",
   "bilibili_download.py": "286ed2197bb0763f3f060aea40075d0cb4a46c1252ef19a0343358e00dd40f5d",
   "browser_service.py": "4bb4e16ac5b1f0ba53a46e3df01a55b5072f4d1dcbd3c48e745aaf55d8e5136a",
   "check_recovery.py": "7fb929eabc113b13551764fe57caa4f72e7f37f6cded04a75c590fe54e1a3d2d",
   "cloud_migration.py": "cc5c02b953f404a280f0230e836ff9a5fe04f3e7002361ef9b8b8cdc244c07a0",
   "deletion_queue.py": "f9fef20b033ab62baa5fd40b4e1ce383d4bed3c8dde54f80a468417c03dc3cad",
-  "index.html": "1ff073777d0946befd9a490bb6e436af3a334aa269a0a6e1791dd6a90272a46c",
+  "gemini-api.example.json": "40c15211a4594805624819c7b5c1beebabc3144561619762a5103e29d0653a30",
+  "gemini_transcribe.py": "104bc5da3911948bd0677b0e2cf7e5e59848470df3271cc0c5d78a041d794c37",
+  "index.html": "92b783e36cb422790ad9aad50138093d634be468b50491a58acf3b346e639399",
   "install-windows.cmd": "181344afef4643cc95c8098d5839cdf8df98963e8d05a13991deb41c8a38c2ed",
   "install-windows.ps1": "727a49a50e928b435c2863aff20dd8b20be4b0c5662d971c71ac8a4554dbaedd",
-  "install.py": "33f6b66fd112a1218aa3e8c79af91cc0f731acdf7a0bd457422e8dab99c38651",
+  "install.py": "f9704b763c389eb66519d47ad651fc505c520c1f7cc1206250bf08428730cd44",
   "install.sh": "abead2c9d17bc14579905cab745be4220776c7d954a96042028c7b4855164826",
   "launch_service.py": "2cadb70ee153b678af24a6eb9e911d7e6e2ae4906ca8d3115ff8bb723d516dba",
   "mac-app/build.command": "627167a4001f77c5d6335c8e3849e316d20192652815b930ea811f22a80a380d",
   "qianwen_browser.py": "d2ca83f16f299db95720cfcfdc53e8e7e997cb1bd4901b1eaa9c203720fcd933",
-  "reader.py": "70acaaf1df60274388e88abc957c129b01d633bcff5d198a7239202cfc1e51bb",
+  "reader.py": "52aad217100c312af0f4b75d9f37d1fc31429f6f1b6069012099e301233ba8e6",
   "requirements.txt": "ca2ed115c7d5ef1c7d63e54519aa39795e35d48d74ac5e8b7be278ccc8e7f083",
   "runtime_compat.py": "88356cfde1ee32b4a9100f48ee374ed7e5ac0ba558f6a8626dde430c10b1191f",
   "runtime_status.py": "53e0df100829fd59b385b1fbdddb8bb0da17ff0a5ba88d91c2fb4b29ba2d5c3a",
@@ -5646,6 +6849,7 @@ exit $result
   "test_browser_service.py": "fa30cf65671ef804c0fee82b0cecced1a3748bbc9f2209cde584ceb8aa49a2c3",
   "test_deletion_queue.py": "172f0a40974d00804f6d7e0d0fbcdf72acc7178c1d301c7cfec678d88985db71",
   "test_export_download.py": "9a9df755dd836be1ffdabde04ea1da8021258db75be2c8b89c39c5b48bb3f605",
+  "test_gemini.py": "40757dcedb477748cebeb84184d1f99b882f3244acbc4f282d0b284c75922436",
   "test_install.py": "5ecdd4f27fc1761c89a27fd5d623377f05315a318cbb622bbd615686798b4941",
   "test_qianwen.py": "c6714e95259548f920bc8be68002d40c655aa9c5cfc30b0653bda3d37f6e374a",
   "test_reader.py": "6fa5bec1d12e33b21e2df64e4d6588df0a9c90b88e45f6275a4e3d58eeee0036",
@@ -5655,7 +6859,7 @@ exit $result
   "test_task_controls.py": "4c7ef80bd87e091c6140d660cacd406f932048ba89809b4a9236e1b327d3b9b5",
   "test_task_numbering.py": "0c1223029045edc6ff1210b2376505722b4e30f62ba4ab33c7d340042925afc8",
   "test_youtube_verification.py": "80a4e86f691f5d8996ee4db7c21663f59becec74bda71a5045ba45385c2bb5dc",
-  "tools/build_guides.py": "0a8e35f24c51cbb1b789c04374cc9b587c4133fec08d9f682c0f0c88c90368fe",
+  "tools/build_guides.py": "dedccf5479d7a4517a2582666988db00d8c40592256779a22f20612832c04b4c",
   "youtube_verification.py": "f5b8f2ea1901a0ad10f8ad18ff4854ec7057af3e06f784c8c962756b5b7c4e60",
   "修复浏览器占用并加载更新.command": "518dadc5853e369bd88d24645d55c42ef7af42595edd8f88defe62c3bb5a32d6",
   "停用自动启动.command": "0c2353cd41fd56b737864d09d6fe83f8b7d62cc1c51757e86fe0bc6bbd76b682",
