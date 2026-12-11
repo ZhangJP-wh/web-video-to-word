@@ -14,7 +14,7 @@ from pathlib import Path
 from runtime_compat import venv_python
 
 ROOT = Path(__file__).resolve().parent
-TESTS = ['test_reader', 'test_app', 'test_qianwen', 'test_task_controls', 'test_install', 'test_runtime_compat', 'test_summary']
+TESTS = ['test_reader', 'test_app', 'test_qianwen', 'test_task_controls', 'test_install', 'test_runtime_compat', 'test_summary', 'test_gemini']
 
 
 def run(args, **kwargs):
